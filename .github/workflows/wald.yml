@@ -2,9 +2,6 @@ name: Walddaten
 
 on:
   workflow_dispatch:
-  push:
-    branches: [modell-v2]
-    paths: ["scripts/fetch-forest.mjs", ".github/workflows/wald.yml"]
 
 permissions:
   contents: write

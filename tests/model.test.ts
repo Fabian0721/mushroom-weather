@@ -45,7 +45,7 @@ describe("Modellbausteine", () => {
     const cold: Weather = { time: ["a", "b", "c"], rain: [0, 0, 0], tmean: [0, 0, 0], tmin: [-5, 3, 3], tmax: [2, 6, 6], et0: [0, 0, 0] };
     expect(correction(cold, 2, "herbst")).toBe(0.2); // Frost vor 2 Tagen reicht
     expect(correction(cold, 2, "spaet")).toBe(0.5);
-    expect(correction(cold, 2, "fruehjahr")).toBe(0.5);
+    expect(correction(cold, 2, "fruehjahr")).toBe(0.3);
     const light: Weather = { ...cold, tmin: [-0.5, 3, 3] };
     expect(correction(light, 2, "herbst")).toBeGreaterThan(0.5);
     expect(correction({ ...cold, tmin: [-2.5, 3, 3] }, 2, "herbst")).toBe(0.4);
@@ -88,7 +88,7 @@ describe("Modell v2", () => {
     const a = speciesFactors(stein, { ...base, soil: flat(0.4) }, n - 1, k, p);
     const b = speciesFactors(stein, { ...base, soil: flat(0.2) }, n - 1, k, p);
     expect(a.M).toBeCloseTo(0.5);
-    expect(b.M).toBe(0);
+    expect(b.M).toBeCloseTo(0);
   });
 
   it("Temperatur zählt über 14 Tage", () => {

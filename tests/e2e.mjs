@@ -119,6 +119,12 @@ for (const [label, vp] of [["mobil", { width: 390, height: 844 }], ["desktop", {
   await page.getByRole("button", { name: "Ganz Deutschland" }).click();
   await page.waitForTimeout(800);
   await shot(page, `${label}-6-karte`);
+  const wald = page.getByRole("button", { name: "Wald einrechnen" });
+  await wald.waitFor({ timeout: 5000 });
+  check((await wald.getAttribute("aria-pressed")) === "true" && (await page.getByText("Standort eingerechnet").count()) > 0, `${label}: Wald wird eingerechnet`);
+  await wald.click();
+  check((await wald.getAttribute("aria-pressed")) === "false" && (await page.getByText("Standort eingerechnet").count()) === 0, `${label}: Wald abschaltbar`);
+  await wald.click();
   await page.getByRole("button", { name: "Frost 14 Tage" }).click();
   await page.waitForTimeout(500);
   check((await page.getByText("bis −5 °C").count()) > 0, `${label}: Frost-Ansicht mit Legende`);

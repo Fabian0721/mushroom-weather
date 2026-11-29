@@ -2,8 +2,8 @@
  * Pilz-Index, Modell v2: transparentes Prognosemodell.
  *
  * Index (0 bis 100) = 100 × S × K × (floor + (1 − floor) × M × T)
- *   M  Feuchte. Bodenpilze: Regen der letzten Wochen (Kern mit Höhepunkt nach 1 bis 2 Wochen), gemischt mit der
- *      Bodenfeuchte. Holzpilze: Luftfeuchte der letzten 14 Tage.
+ *   M  Feuchte. Bodenpilze: Regen der letzten Wochen (Kern mit Höhepunkt nach 1 bis 2 Wochen). Die Bodenfeuchte des
+ *      Wettermodells kann beigemischt werden (soilW), brachte im Backtest aber nichts. Holzpilze: Luftfeuchte der letzten 14 Tage.
  *   T  Temperatur: Eignung der 14-Tage-Mitteltemperatur für die Art
  *   S  Saison: Anteil der Funde im Jahresverlauf (aus GBIF-Funddaten Deutschland)
  *   K  Frost (je Artgruppe gestuft) und Hitze
@@ -33,7 +33,7 @@ export interface ModelParams {
   hDays: number; // Mittelungszeitraum Luftfeuchte
   h0: number; // Luftfeuchte, ab der Holzpilze wachsen (%)
   hRange: number; // Spanne bis zum vollen Wert (%)
-  soilW: number; // Gewicht der Bodenfeuchte bei Bodenpilzen (0 = nur Regen)
+  soilW: number; // Gewicht der Bodenfeuchte bei Bodenpilzen (0 = nur Regen). Im Backtest ohne messbaren Gewinn, deshalb 0.
   soilDays: number;
   soil0: number; // m³/m³
   soilRange: number;
@@ -42,7 +42,7 @@ export interface ModelParams {
 /** Im Backtest kalibriert, siehe src/data/backtest.ts und scripts/backtest/ */
 export const DEFAULT_PARAMS: ModelParams = {
   kShape: 3, kScale: 3.5, kLen: 35, r0: 0.8, etC: 0.5, floor: 0.1, tDays: 14, hDays: 14, h0: 70, hRange: 20,
-  soilW: 0.25, soilDays: 21, soil0: 0.3, soilRange: 0.1,
+  soilW: 0, soilDays: 21, soil0: 0.3, soilRange: 0.1,
 };
 
 /** Temperatur-Trapez: [ab hier möglich, ab hier ideal, bis hier ideal, bis hier möglich] in °C */
