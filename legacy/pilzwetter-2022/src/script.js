@@ -41,7 +41,7 @@ function forwardGeocoding(city) {
     var GeocodingData;
     
     // API KEY from https://opencagedata.com/dashboard#geocoding //
-    var api_key = '4643222a5070454f90d1f4f080b0f490';
+    var api_key = 'ENTFERNT'; // Schlüssel war öffentlich und muss bei OpenCage gesperrt werden
     
     // Doing an API request for the given city inkl. URL encoding //
     var requestURL = 'https://api.opencagedata.com/geocode/v1/json?'
