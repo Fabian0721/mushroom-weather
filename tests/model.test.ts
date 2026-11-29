@@ -39,8 +39,10 @@ describe("Modellbausteine", () => {
   });
 
   it("Frost bremst, außer bei Winterarten", () => {
-    const cold: Weather = { time: ["a", "b", "c"], rain: [0, 0, 0], tmean: [0, 0, 0], tmin: [-5, -5, -5], tmax: [2, 2, 2], et0: [0, 0, 0] };
-    expect(correction(cold, 2, false)).toBeLessThan(0.5);
+    const cold: Weather = { time: ["a", "b", "c"], rain: [0, 0, 0], tmean: [0, 0, 0], tmin: [-5, 3, 3], tmax: [2, 6, 6], et0: [0, 0, 0] };
+    expect(correction(cold, 2, false)).toBeLessThan(0.1); // Frost vor 2 Tagen reicht
+    const light: Weather = { ...cold, tmin: [-0.5, 3, 3] };
+    expect(correction(light, 2, false)).toBeGreaterThan(0.5);
     expect(correction(cold, 2, true)).toBe(1);
   });
 
@@ -73,6 +75,11 @@ describe("Prognose mit echten Daten (Heidelberg, 29.11.2026)", () => {
     const s = rainSpell(w, fc.days[0].i)!;
     expect(s.from).toBe("2026-11-15");
     expect(s.mm).toBeGreaterThan(30);
+  });
+
+  it("nach Frost unter −2 °C sind normale Speisepilze fast bei null", () => {
+    const d = fc.days.find((x) => x.frost <= -2)!;
+    for (const r of d.ranked.filter((r) => !r.species.frostTolerant)) expect(r.f.index).toBeLessThan(8);
   });
 
   it("erklärt Frost, wenn es friert", () => {

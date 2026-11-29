@@ -74,7 +74,7 @@ export function Knowledge({ topbar }: { topbar: ComponentChildren }) {
             <li><b>Feuchte:</b> Regen der letzten fünf Wochen abzüglich eines Teils der Verdunstung, am stärksten gewichtet vor etwa 8 bis 14 Tagen.</li>
             <li><b>Temperatur:</b> Mitteltemperatur der letzten sieben Tage im Vergleich zum Wohlfühlbereich der Art.</li>
             <li><b>Saison:</b> Wann die Art in Deutschland tatsächlich gefunden wird, aus rund 64.000 dokumentierten Funden der 22 Arten (GBIF, 2010 bis 2025).</li>
-            <li><b>Frost und Hitze:</b> Nachtfrost und Hitzewellen bremsen, außer bei Winterpilzen.</li>
+            <li><b>Frost und Hitze:</b> Frost in den letzten 14 Tagen bremst die meisten Arten stark, ab −2 °C ist für sie erst einmal Schluss. Winterpilze wie Austern-Seitling, Samtfußrübling und Judasohr vertragen Kälte. Hitzewellen bremsen ebenfalls.</li>
           </ul>
           <p>Der Index für einen Tag ist das Mittel der drei aussichtsreichsten Arten, gewichtet damit, wie viel im Jahresverlauf insgesamt wächst: Ein guter Tag im Oktober zählt mehr als einer im Januar. Grundlage sind die Wetterdaten von Open-Meteo, bis 16 Tage voraus. Die Saisondaten stammen aus Deutschland und passen für Mitteleuropa.</p>
 

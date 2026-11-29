@@ -10,7 +10,8 @@ import { DayPicker } from "./species";
 import { Attribution } from "./shared";
 import { errorText } from "../app";
 
-const COLORS = ["#6f8b74", "#b9b98f", "#e6cf7d", "#efb53b", "#f7a20d"];
+// Ampel: rot = kaum Chancen, gelb = mäßig, dunkelgrün = sehr gut
+const COLORS = ["#d73b2f", "#f08a3c", "#f5d04a", "#7cb85c", "#1d6b35"];
 const FROST = [
   { color: "#cfe3f7", label: "bis −2 °C", lo: -2 },
   { color: "#84b9f3", label: "bis −5 °C", lo: -5 },
@@ -181,16 +182,17 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
               <button aria-pressed={view === "frost"} onClick={() => setView("frost")}>Frost 14 Tage</button>
             </div>
             {view === "index" && (
-              <label class="select">
-                <span class="sr">Pilze</span>
-                <select value={mode} onChange={(e) => setMode((e.target as HTMLSelectElement).value)}>
-                  <option value="alle">Alle Speisepilze</option>
-                  <option value="winter">Winterpilze</option>
-                  <optgroup label="Einzelne Art">
+              <div class="filters" role="group" aria-label="Pilze" style={{ margin: 0 }}>
+                <button aria-pressed={mode === "alle"} onClick={() => setMode("alle")}>Alle Speisepilze</button>
+                <button aria-pressed={mode === "winter"} onClick={() => setMode("winter")}>Winterpilze</button>
+                <label class="select">
+                  <span class="sr">Einzelne Art</span>
+                  <select value={mode === "alle" || mode === "winter" ? "" : mode} onChange={(e) => { const v = (e.target as HTMLSelectElement).value; setMode(v || "alle"); }}>
+                    <option value="">Einzelne Art …</option>
                     {SPECIES.map((s) => <option value={s.id}>{s.name}</option>)}
-                  </optgroup>
-                </select>
-              </label>
+                  </select>
+                </label>
+              </div>
             )}
           </div>
           <div class="legend" aria-label="Legende">
@@ -198,6 +200,7 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
               ? COLORS.map((c, i) => <span><i style={{ "--c": c } as any} />{LEVEL_LABEL[i as 0]}</span>)
               : [<span><i style={{ "--c": "#ffffff", outline: "1px solid var(--line)" } as any} />kein Frost</span>, ...FROST.map((f) => <span><i style={{ "--c": f.color } as any} />{f.label}</span>)]}
             {view === "index" && mode === "winter" && <span>Winterpilze: Austern-Seitling, Samtfußrübling, Judasohr</span>}
+            {view === "index" && mode === "alle" && <span>Alle Speisepilze ohne Winterpilze. Frost unter −2 °C in den letzten 14 Tagen drückt den Index auf fast null.</span>}
           </div>
         </div>
         <div class="mapbox">

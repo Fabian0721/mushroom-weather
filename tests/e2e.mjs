@@ -122,7 +122,7 @@ for (const [label, vp] of [["mobil", { width: 390, height: 844 }], ["desktop", {
   check((await page.getByText("bis −5 °C").count()) > 0, `${label}: Frost-Ansicht mit Legende`);
   await shot(page, `${label}-6b-frost`);
   await page.getByRole("button", { name: "Pilz-Index" }).click();
-  await page.locator(".select select").selectOption("winter");
+  await page.getByRole("button", { name: "Winterpilze" }).click();
   check((await page.getByText("Winterpilze: Austern-Seitling").count()) > 0, `${label}: Winterpilze wählbar`);
   const before = gridCalls;
   await page.locator(".map-btns .btn").nth(1).click();

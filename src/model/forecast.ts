@@ -15,7 +15,7 @@ export interface DayForecast {
   offset: number; // 0 = heute
   index: number; // Gesamt-Index 0 bis 100
   ranked: SpeciesDay[]; // Arten absteigend nach Index
-  frost: number; // tiefstes Minimum der letzten 3 Tage
+  frost: number; // tiefstes Minimum der letzten 14 Tage
 }
 
 export interface Forecast {
@@ -51,7 +51,7 @@ export function computeForecast(w: Weather, today = localToday(), p: ModelParams
     const ranked = species
       .map((s) => ({ species: s, f: speciesFactors(s, w, i, k, p) }))
       .sort((a, b) => b.f.index - a.f.index);
-    days.push({ i, date: w.time[i], offset: o, index: overall(ranked, w.time[i]), ranked, frost: minTmin(w, i, 3) });
+    days.push({ i, date: w.time[i], offset: o, index: overall(ranked, w.time[i]), ranked, frost: minTmin(w, i, 14) });
   }
   return { days, todayIdx, weather: w };
 }
@@ -192,13 +192,15 @@ export function reasons(day: DayForecast, w: Weather): Reason[] {
     text: `Im Mittel der letzten sieben Tage ${fmt1(t7)} °C. ` +
       (t7 < tm[1] ? "Für die meisten Arten etwas zu kühl." : t7 > tm[2] ? "Für die meisten Arten eher zu warm." : "Ein gutes Wachstumsklima für die Arten der Saison."),
   });
-  if (day.frost <= -1) {
+  if (day.frost < 0) {
     out.push({
       key: "frost",
       title: "Frost",
-      value: Math.max(0, Math.min(1, -day.frost / 6)),
+      value: Math.max(0.1, Math.min(1, -day.frost / 6)),
       tone: "bremst",
-      text: `Nachtfrost bis ${fmt1(day.frost)} °C bremst die meisten Arten. Winterpilze wie Samtfußrübling und Austern-Seitling vertragen Kälte.`,
+      text: day.frost <= -2
+        ? `In den letzten 14 Tagen Frost bis ${fmt1(day.frost)} °C. Für die meisten Speisepilze ist damit erst einmal Schluss. Jetzt lohnen sich vor allem Winterpilze wie Austern-Seitling, Samtfußrübling und Judasohr.`
+        : `Leichter Nachtfrost bis ${fmt1(day.frost)} °C in den letzten 14 Tagen bremst die meisten Arten. Winterpilze vertragen Kälte.`,
     });
   }
   const inSeason = day.ranked.filter((r) => r.f.S >= 0.5).map((r) => r.species.name);
@@ -235,13 +237,13 @@ export const SEASON_LABEL: Record<SeasonState, string> = {
 
 export type MapMode = "alle" | "winter" | string; // string = Art-ID
 
-/** Index für die Karte: alle Speisepilze, nur Winterpilze oder eine einzelne Art */
+/** Index für die Karte: Speisepilze (ohne Winterpilze), nur Winterpilze oder eine einzelne Art */
 export function mapIndex(w: Weather, i: number, mode: MapMode, p: ModelParams = DEFAULT_PARAMS): number {
   const k = kernel(p);
-  if (mode === "alle") return overallAt(w, i, p);
-  const list = mode === "winter" ? SPECIES.filter((s) => s.frostTolerant) : SPECIES.filter((s) => s.id === mode);
+  const list =
+    mode === "alle" ? SPECIES.filter((s) => !s.frostTolerant) : mode === "winter" ? SPECIES.filter((s) => s.frostTolerant) : SPECIES.filter((s) => s.id === mode);
   const ranked = list.map((s) => ({ species: s, f: speciesFactors(s, w, i, k, p) })).sort((a, b) => b.f.index - a.f.index);
-  return overall(ranked);
+  return overall(ranked, mode === "alle" ? w.time[i] : undefined);
 }
 
 /** Frost in den 14 Tagen bis Tag i: tiefster Wert und Anzahl Frosttage */
