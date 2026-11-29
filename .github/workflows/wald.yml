@@ -1,0 +1,29 @@
+name: Walddaten
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [modell-v2]
+    paths: ["scripts/fetch-forest.mjs", ".github/workflows/wald.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  wald:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Landbedeckung laden (1,7 GB)
+        run: curl -L --fail --retry 5 --retry-delay 20 -o /tmp/lc.tif "https://zenodo.org/api/records/3939050/files/PROBAV_LC100_global_v3.0.1_2019-nrt_Discrete-Classification-map_EPSG-4326.tif/content"
+      - run: node scripts/fetch-forest.mjs /tmp/lc.tif
+      - name: Ergebnis einchecken
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f public/data/wald.json
+          git diff --cached --quiet || git commit -m "Walddaten aktualisiert"
+          git push
