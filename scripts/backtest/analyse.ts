@@ -101,6 +101,7 @@ const winTrain = windows(train), winAll = windows(all);
 // Bodenfeuchte: erst allein, dann als Anteil der Feuchte im Modell
 const soilAlone: Record<string, number> = {};
 for (const d of [3, 7, 14, 21, 28]) soilAlone[`${d} Tage`] = evaluate((e) => meanOver(W[e.cell].soil, e.i, d), "saison", all, boden).auc;
+const rhAlone = evaluate((e) => meanOver(W[e.cell].rh, e.i, 14), "saison", all, (id) => !boden(id)).auc;
 const rainAlone = evaluate((e) => moistureFactor(W[e.cell], e.i, K, DEFAULT_PARAMS), "saison", all, boden).auc;
 let best = { auc: evaluate(v2score(DEFAULT_PARAMS, winTrain), "saison", train, boden).auc, p: DEFAULT_PARAMS };
 const base = best.auc;
@@ -120,12 +121,12 @@ const res: any = {
   arten: SPECIES.filter((s) => ev.some((e) => e.pos && e.sp === s.id)).length,
   zeitraum: [W[cells[0]].time[MIN_I], W[cells[0]].time.at(-1)],
   fenster: winAll, fensterTrain: winTrain,
-  bodenfeuchte: { allein: soilAlone, regenAllein: rainAlone, trainOhne: base, trainBeste: best.auc, parameter: { soilW: best.p.soilW, soilDays: best.p.soilDays, soil0: best.p.soil0, soilRange: best.p.soilRange }, top: grid.slice(0, 8) },
+  bodenfeuchte: { allein: soilAlone, regenAllein: rainAlone, luftfeuchteHolz: rhAlone, trainOhne: base, trainBeste: best.auc, parameter: { soilW: best.p.soilW, soilDays: best.p.soilDays, soil0: best.p.soil0, soilRange: best.p.soilRange }, top: grid.slice(0, 8) },
   modelle: {},
 };
 for (const [name, sc] of Object.entries(models)) {
   res.modelle[name] = {
-    saisonTest: evaluate(sc, "saison", test), saisonAlle: evaluate(sc, "saison", all), jahrTest: evaluate(sc, "jahr", test),
+    saisonTest: evaluate(sc, "saison", test), saisonAlle: evaluate(sc, "saison", all), jahrTest: evaluate(sc, "jahr", test), jahrAlle: evaluate(sc, "jahr", all),
     bodenTest: evaluate(sc, "saison", test, boden).auc, holzTest: evaluate(sc, "saison", test, (id) => !boden(id)).auc,
   };
 }

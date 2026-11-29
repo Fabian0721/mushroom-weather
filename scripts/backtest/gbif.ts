@@ -1,11 +1,12 @@
 // Schritt 1 des Backtests: Fundmeldungen aller Arten aus GBIF laden und die Orte mit den meisten Funden wählen.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { SPECIES } from "../../src/data/species";
 
 const YEARS = [2022, 2023, 2024, 2025];
 const PER_YEAR = 300;
 const CELLS = Number(process.env.CELLS ?? 96);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+if (existsSync("bt/occ.json")) { console.log("Funde aus dem Cache"); process.exit(0); }
 
 async function get(url: string): Promise<any> {
   for (let a = 1; a <= 5; a++) {
@@ -25,6 +26,7 @@ for (const s of SPECIES) {
   for (const y of YEARS) {
     const u = `https://api.gbif.org/v1/occurrence/search?taxon_key=${s.gbifKey}&country=DE&year=${y}&has_coordinate=true&has_geospatial_issue=false&coordinate_uncertainty_in_meters=0,5000&limit=${PER_YEAR}`;
     const j = await get(u);
+    await sleep(1500);
     for (const o of j.results ?? []) {
       if (!o.year || !o.month || !o.day) continue;
       const cell = (Math.round(o.decimalLatitude * 5) / 5).toFixed(1) + "," + (Math.round(o.decimalLongitude * 5) / 5).toFixed(1);
