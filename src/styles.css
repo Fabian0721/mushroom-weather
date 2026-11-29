@@ -296,7 +296,7 @@ main.content { padding-block: 26px 32px; }
 }
 
 .ctlrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-.select select {
+.select select[value=""], .select select { 
   min-height: 40px; padding: 6px 36px 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23889' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 14px center;
   appearance: none; font-size: 16px; max-width: 100%;
 }

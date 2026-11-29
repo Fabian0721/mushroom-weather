@@ -1,7 +1,7 @@
 /**
  * Pilz-Index: transparentes Prognosemodell.
  *
- * Index (0 bis 100) = 100 × S × (0,25 + 0,75 × √F × T × K)
+ * Index (0 bis 100) = 100 × S × K × (0,25 + 0,75 × √F × T)
  *   F  Feuchte: gewichteter Regen der letzten Wochen (Kern mit Höhepunkt nach ca. 1 bis 2 Wochen)
  *   T  Temperatur: Eignung der 7-Tage-Mitteltemperatur für die Artgruppe
  *   S  Saison: Anteil der Funde im Jahresverlauf (aus GBIF-Funddaten Deutschland)
@@ -95,14 +95,20 @@ export function maxTmax(w: Weather, i: number, days: number): number {
   return m;
 }
 
-/** Abzug für Frost (letzte 3 Tage) und Hitze (letzte 5 Tage) */
+/** Frost-Faktor: Frost der letzten 14 Tage beendet die Saison der meisten Arten, Winterpilze vertragen ihn */
+export function frostFactor(w: Weather, i: number, frostTolerant: boolean): number {
+  if (frostTolerant) return 1;
+  const m = minTmin(w, i, 14);
+  if (m <= -4) return 0.03;
+  if (m <= -2) return 0.08;
+  if (m <= -1) return 0.4;
+  if (m < 0) return 0.7;
+  return 1;
+}
+
+/** Abzug für Frost (letzte 14 Tage) und Hitze (letzte 5 Tage) */
 export function correction(w: Weather, i: number, frostTolerant: boolean): number {
-  let k = 1;
-  const fmin = minTmin(w, i, 3);
-  if (!frostTolerant) {
-    if (fmin <= -4) k *= 0.25;
-    else if (fmin <= -1) k *= 0.55;
-  }
+  let k = frostFactor(w, i, frostTolerant);
   const hmax = maxTmax(w, i, 5);
   if (hmax >= 32) k *= 0.5;
   else if (hmax >= 29) k *= 0.75;
@@ -138,8 +144,8 @@ export function speciesFactors(sp: ModelSpecies, w: Weather, i: number, k: numbe
   const T = trapezoid(t7, sp.temp);
   const S = seasonFactor(sp.months, w.time[i]);
   const K = correction(w, i, sp.frostTolerant);
-  const W = Math.sqrt(F) * T * K;
-  return { F, T, S, K, wet: wetness(w, i, k, p), t7, index: 100 * S * (p.floor + (1 - p.floor) * W) };
+  const W = Math.sqrt(F) * T;
+  return { F, T, S, K, wet: wetness(w, i, k, p), t7, index: 100 * S * K * (p.floor + (1 - p.floor) * W) };
 }
 
 /** Wahrscheinlichkeits-Rang (AUC) mit Mann-Whitney */
