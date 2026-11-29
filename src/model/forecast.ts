@@ -232,3 +232,26 @@ export const SEASON_LABEL: Record<SeasonState, string> = {
   endet: "Saison läuft aus",
   neben: "Nebensaison",
 };
+
+export type MapMode = "alle" | "winter" | string; // string = Art-ID
+
+/** Index für die Karte: alle Speisepilze, nur Winterpilze oder eine einzelne Art */
+export function mapIndex(w: Weather, i: number, mode: MapMode, p: ModelParams = DEFAULT_PARAMS): number {
+  const k = kernel(p);
+  if (mode === "alle") return overallAt(w, i, p);
+  const list = mode === "winter" ? SPECIES.filter((s) => s.frostTolerant) : SPECIES.filter((s) => s.id === mode);
+  const ranked = list.map((s) => ({ species: s, f: speciesFactors(s, w, i, k, p) })).sort((a, b) => b.f.index - a.f.index);
+  return overall(ranked);
+}
+
+/** Frost in den 14 Tagen bis Tag i: tiefster Wert und Anzahl Frosttage */
+export function frostStats(w: Weather, i: number, days = 14): { min: number; frostDays: number } {
+  let min = Infinity, frostDays = 0;
+  for (let d = Math.max(0, i - days + 1); d <= i; d++) {
+    const t = w.tmin[d];
+    if (Number.isNaN(t)) continue;
+    if (t < min) min = t;
+    if (t < 0) frostDays++;
+  }
+  return { min, frostDays };
+}

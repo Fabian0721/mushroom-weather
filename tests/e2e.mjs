@@ -5,6 +5,7 @@ import { readFileSync, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join } from "node:path";
 
+import { germanyGrid } from "../scripts/fetch-germany.mjs";
 const SHOTS = process.argv.includes("--shots");
 const fc = JSON.parse(readFileSync("tests/fixtures/forecast-heidelberg-2026-11-29.json", "utf8"));
 const geo = readFileSync("tests/fixtures/geocode-heidel.json", "utf8");
@@ -25,7 +26,21 @@ const server = createServer((req, res) => {
 }).listen(0);
 const base = `http://127.0.0.1:${server.address().port}/`;
 
+// synthetisches Deutschland-Raster aus den echten Heidelberg-Daten, nach Norden kälter und nach Westen nasser
+const GRID = germanyGrid();
+const enc = (a) => a.map((v) => (v == null ? null : Math.round(v * 10)));
+const germany = JSON.stringify({
+  generated: "2026-11-29T03:30:00Z", stepLat: 0.25, stepLon: 0.35, time: fc.daily.time, points: GRID,
+  rain: GRID.map(([la, lo]) => enc(fc.daily.precipitation_sum.map((v) => v * (0.5 + (15 - lo) / 9)))),
+  tmean: GRID.map(([la]) => enc(fc.daily.temperature_2m_mean.map((v) => v + (49.4 - la) * 0.8))),
+  tmin: GRID.map(([la, lo]) => enc(fc.daily.temperature_2m_min.map((v) => v + (49.4 - la) * 0.8 + (lo - 10) * 0.3))),
+  tmax: GRID.map(([la]) => enc(fc.daily.temperature_2m_max.map((v) => v + (49.4 - la) * 0.8))),
+  et0: GRID.map(() => enc(fc.daily.et0_fao_evapotranspiration)),
+});
+let gridCalls = 0;
+
 function gridResponse(url) {
+  gridCalls++;
   const n = new URL(url).searchParams.get("latitude").split(",").length;
   return JSON.stringify(Array.from({ length: n }, (_, k) => {
     const f = 0.6 + ((k * 37) % 11) / 10; // unterschiedliche Regenmengen
@@ -49,6 +64,7 @@ async function newPage(viewport, scheme = "light", mode = "ok") {
     const u = r.request().url();
     return r.fulfill({ contentType: "application/json", body: u.includes("latitude=") && new URL(u).searchParams.get("latitude").includes(",") ? gridResponse(u) : JSON.stringify(fc) });
   });
+  await page.route("**/data/germany.json", (r) => r.fulfill({ contentType: "application/json", body: germany }));
   await page.route("https://geocoding-api.open-meteo.com/**", (r) => r.fulfill({ contentType: "application/json", body: geo }));
   await page.route("https://nominatim.openstreetmap.org/**", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ address: { city: "Heidelberg", state: "Baden-Württemberg" } }) }));
   await page.route("https://tile.openstreetmap.org/**", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#dfe8d8"/><path d="M0 128h256M128 0v256" stroke="#c9d6c2"/></svg>' }));
@@ -95,10 +111,26 @@ for (const [label, vp] of [["mobil", { width: 390, height: 844 }], ["desktop", {
   await shot(page, `${label}-5-art`);
   // Karte
   await page.goto(base + "#karte");
-  await page.locator(".leaflet-interactive").first().waitFor({ timeout: 10000 });
-  check((await page.locator("path.leaflet-interactive").count()) >= 25, `${label}: 25 Rasterfelder auf der Karte`);
-  await page.waitForTimeout(500);
+  await page.locator(".leaflet-overlay-pane canvas").first().waitFor({ timeout: 10000 });
+  await page.getByText(/Deutschland-Raster \(ca. 25 km\) vom/).waitFor();
+  check(true, `${label}: Deutschland-Raster geladen`);
+  await page.getByRole("button", { name: "Ganz Deutschland" }).click();
+  await page.waitForTimeout(800);
   await shot(page, `${label}-6-karte`);
+  await page.getByRole("button", { name: "Frost 14 Tage" }).click();
+  await page.waitForTimeout(500);
+  check((await page.getByText("bis −5 °C").count()) > 0, `${label}: Frost-Ansicht mit Legende`);
+  await shot(page, `${label}-6b-frost`);
+  await page.getByRole("button", { name: "Pilz-Index" }).click();
+  await page.locator(".select select").selectOption("winter");
+  check((await page.getByText("Winterpilze: Austern-Seitling").count()) > 0, `${label}: Winterpilze wählbar`);
+  const before = gridCalls;
+  await page.locator(".map-btns .btn").nth(1).click();
+  for (let t = 0; t < 40 && gridCalls === before; t++) await page.waitForTimeout(250);
+  await page.waitForFunction(() => !document.querySelector(".map-status"), null, { timeout: 10000 }).catch(async () => console.log("STATUS:", await page.locator(".map-status").innerText()));
+  check(gridCalls > before, `${label}: Feinraster beim Reinzoomen geladen`);
+  await page.waitForTimeout(500);
+  await shot(page, `${label}-6c-fein`);
   // Wissen
   await page.goto(base + "#wissen");
   await page.getByText("Giftnotruf Freiburg").waitFor();

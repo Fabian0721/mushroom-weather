@@ -3,3 +3,4 @@ dist/
 tests/shots/
 *.log
 .DS_Store
+public/data/

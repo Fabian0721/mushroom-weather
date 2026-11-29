@@ -227,7 +227,7 @@ main.content { padding-block: 26px 32px; }
 .badge.prot { background: light-dark(#e4efe4, #20372a); color: var(--ok); }
 
 /* Karte */
-.mapbox { position: relative; height: min(68dvh, 620px); border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: #dfe7dc; }
+.mapbox { position: relative; height: min(72dvh, 720px); border-radius: var(--r); overflow: hidden; border: 1px solid var(--line); background: #dfe7dc; }
 .mapbox .leaflet-container { position: absolute; inset: 0; font: 14px var(--sans); }
 .maptools { display: grid; gap: 10px; margin: 0 0 14px; }
 .legend { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--ink-2); }
@@ -236,7 +236,7 @@ main.content { padding-block: 26px 32px; }
 .dayscroll button { flex: none; scroll-snap-align: start; min-width: 58px; min-height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); line-height: 1.1; font-size: 13px; }
 .dayscroll button b { display: block; font-size: 15px; }
 .dayscroll button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-.map-status { position: absolute; z-index: 500; left: 12px; top: 12px; background: var(--surface); padding: 8px 12px; border-radius: 10px; font-size: 14px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.15); }
+.map-status { position: absolute; z-index: 500; left: 12px; bottom: 28px; max-width: calc(100% - 24px); background: var(--surface); padding: 8px 12px; border-radius: 10px; font-size: 14px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.15); }
 
 /* Wissen */
 .prose { max-width: 70ch; }
@@ -294,3 +294,12 @@ main.content { padding-block: 26px 32px; }
   .labels span:not(.sel) b { font-size: 12px; }
   .day .v { font-size: 10px; }
 }
+
+.ctlrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.select select {
+  min-height: 40px; padding: 6px 36px 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23889' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 14px center;
+  appearance: none; font-size: 16px; max-width: 100%;
+}
+.map-btns { position: absolute; z-index: 600; right: 10px; top: 10px; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.map-btns .btn { min-height: 38px; padding: 6px 12px; font-size: 14px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+.leaflet-tooltip { font: 13px/1.35 var(--sans); }
