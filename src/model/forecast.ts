@@ -128,7 +128,7 @@ export function windowText(win: { from: DayForecast; to: DayForecast }): string 
 }
 
 export interface Reason {
-  key: "feuchte" | "temperatur" | "frost" | "saison";
+  key: "feuchte" | "luft" | "temperatur" | "frost" | "saison";
   title: string;
   value: number; // 0 bis 1, für den Balken
   text: string;
@@ -173,31 +173,33 @@ export function reasons(day: DayForecast, w: Weather): Reason[] {
       ? `Am ${dateLong(spell.from)} fielen ${fmt(spell.mm)} mm Regen.`
       : `Vom ${dateLong(spell.from)} bis ${dateLong(spell.to)} fielen ${fmt(spell.mm)} mm Regen.`
     : `In den letzten drei Wochen fielen nur ${fmt(r21)} mm Regen.`;
-  const wood = top.species.growsOn === "holz" && !Number.isNaN(f.H);
-  if (wood) {
+  // Feuchte für Bodenpilze: beste Bodenart des Tages, sonst die Werte der Spitzenart
+  const ground = day.ranked.find((r) => r.species.growsOn === "boden")?.f ?? f;
+  const soil = meanOver(w.soil, day.i, 7);
+  out.push({
+    key: "feuchte",
+    title: "Bodenfeuchte",
+    value: ground.M,
+    tone: ground.M >= 0.75 ? "gut" : ground.M >= 0.55 ? "mittel" : "bremst",
+    text:
+      (ground.M >= 0.75 ? "Der Waldboden ist gut durchfeuchtet. " : ground.M >= 0.55 ? "Der Boden ist mäßig feucht. " : "Es ist zu trocken für viele Pilze. ") +
+      spellTxt +
+      " Pilze reagieren darauf mit etwa ein bis zwei Wochen Verzögerung." +
+      (Number.isNaN(soil) ? "" : ` Wassergehalt im Oberboden laut Wettermodell: ${fmt(soil * 100)} %.`),
+  });
+  const wood = day.ranked.slice(0, 5).find((r) => r.species.growsOn === "holz");
+  if (wood && !Number.isNaN(wood.f.H)) {
     const rh = meanOver(w.rh, day.i, DEFAULT_PARAMS.hDays);
+    const H = wood.f.H;
     out.push({
-      key: "feuchte",
+      key: "luft",
       title: "Luftfeuchte",
-      value: f.H,
-      tone: f.H >= 0.6 ? "gut" : f.H >= 0.3 ? "mittel" : "bremst",
+      value: H,
+      tone: H >= 0.6 ? "gut" : H >= 0.3 ? "mittel" : "bremst",
       text:
         `Im Mittel der letzten 14 Tage ${fmt(rh)} % Luftfeuchte. ` +
-        (f.H >= 0.6 ? "Totholz bleibt feucht, das mögen Holzpilze wie " : f.H >= 0.3 ? "Das reicht mäßig für Holzpilze wie " : "Das ist zu trocken für Holzpilze wie ") +
-        `${top.species.name}. Bei Pilzen an Holz zählt die Luftfeuchte mehr als der Regen.`,
-    });
-  } else {
-    const soil = meanOver(w.soil, day.i, 7);
-    out.push({
-      key: "feuchte",
-      title: "Bodenfeuchte",
-      value: f.M,
-      tone: f.M >= 0.75 ? "gut" : f.M >= 0.55 ? "mittel" : "bremst",
-      text:
-        (f.M >= 0.75 ? "Der Waldboden ist gut durchfeuchtet. " : f.M >= 0.55 ? "Der Boden ist mäßig feucht. " : "Es ist zu trocken für viele Pilze. ") +
-        spellTxt +
-        " Pilze reagieren darauf mit etwa ein bis zwei Wochen Verzögerung." +
-        (Number.isNaN(soil) ? "" : ` Wassergehalt im Oberboden laut Wettermodell: ${fmt(soil * 100)} %.`),
+        (H >= 0.6 ? "Totholz bleibt feucht, das mögen Holzpilze wie " : H >= 0.3 ? "Das reicht mäßig für Holzpilze wie " : "Das ist zu trocken für Holzpilze wie ") +
+        `${wood.species.name}. Bei Pilzen an Holz zählt die Luftfeuchte mehr als der Regen.`,
     });
   }
   const tMean = f.tMean;

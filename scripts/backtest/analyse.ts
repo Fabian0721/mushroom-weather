@@ -153,12 +153,62 @@ function boot(a: string, b: string): [number, number] {
   return [Math.round(q(d, 0.025) * 1000) / 1000, Math.round(q(d, 0.975) * 1000) / 1000];
 }
 res.gewinn95 = { "v1→v2": boot("v1", "v2"), "v2→v2boden": boot("v2", "v2boden"), "v1→v2boden": boot("v1", "v2boden") };
-// Frost: Anteil der Tage mit ≤ −2 °C in den 14 Tagen davor, Funde gegen Saison-Kontrollen
+// Frost: Tage mit Frost unter der Schwelle in den 14 Tagen davor, Funde gegen Saison-Kontrollen
 res.frost = {};
 for (const s of SPECIES) {
   const f = (e: Ev) => (minTmin(W[e.cell], e.i, 14) <= -2 ? 1 : 0);
   const pos = ev.filter((e) => e.sp === s.id && e.pos), neg = ev.filter((e) => e.sp === s.id && e.kind === "saison");
   if (pos.length >= 15) res.frost[s.id] = [pos.map(f).reduce((a: number, b) => a + b, 0), pos.length, neg.map(f).reduce((a: number, b) => a + b, 0), neg.length];
+}
+res.frostKlassen = {};
+for (const cls of ["herbst", "spaet", "fruehjahr", "keiner"]) for (const th of [0, -2, -4]) {
+  const of = (pos: boolean) => ev.filter((e) => byId[e.sp].frost === cls && (pos ? e.pos : e.kind === "saison"));
+  const hit = (l: Ev[]) => l.filter((e) => minTmin(W[e.cell], e.i, 14) <= th).length;
+  const p = of(true), n = of(false);
+  res.frostKlassen[`${cls} ${th}`] = [hit(p), p.length, hit(n), n.length, Math.round((hit(p) / p.length / (hit(n) / n.length)) * 100) / 100];
+}
+
+// Bausteine einzeln, kreuzvalidiert: Fenster aus der jeweils anderen Hälfte der Orte
+interface Opt { tDays: number; win: "gruppe" | "art"; floor: number; holz: "regen" | "luft" | "max" | "mittel"; frost: "v1" | "v2" | "ohne"; soilW?: number }
+const winTest = windows(test);
+function variant(o: Opt): Score {
+  return (e) => {
+    const s = byId[e.sp], w = W[e.cell], i = e.i;
+    const win = o.win === "gruppe" ? s.tempGroup : (half[e.cell] === "test" ? winTrain : winTest)[s.id] ?? s.tempGroup;
+    const p = { ...best.p, soilW: o.soilW ?? 0 };
+    const f = speciesFactors({ ...s, temp: win, frost: o.frost === "ohne" ? "keiner" : s.frost }, w, i, K, p);
+    const T = trapezoid(meanOver(w.tmean, i, o.tDays), win);
+    const rain = Math.sqrt(f.F);
+    let M = f.M;
+    if (s.growsOn === "holz") M = o.holz === "regen" || Number.isNaN(f.H) ? rain : o.holz === "luft" ? f.H : o.holz === "max" ? Math.max(rain, f.H) : (rain + f.H) / 2;
+    let k = f.K;
+    if (o.frost === "v1" && !s.frostTolerant) { const m = minTmin(w, i, 14); k = (m <= -4 ? 0.03 : m <= -2 ? 0.08 : m <= -1 ? 0.4 : m < 0 ? 0.7 : 1) * (maxTmax(w, i, 5) >= 32 ? 0.5 : maxTmax(w, i, 5) >= 29 ? 0.75 : 1); }
+    return 100 * f.S * k * (o.floor + (1 - o.floor) * M * T);
+  };
+}
+const V: Record<string, Opt> = {
+  "v1": { tDays: 7, win: "gruppe", floor: 0.25, holz: "regen", frost: "v1" },
+  "v1 + T14": { tDays: 14, win: "gruppe", floor: 0.25, holz: "regen", frost: "v1" },
+  "v1 + Fenster je Art (T14)": { tDays: 14, win: "art", floor: 0.25, holz: "regen", frost: "v1" },
+  "+ Sockel 0,1": { tDays: 14, win: "art", floor: 0.1, holz: "regen", frost: "v1" },
+  "+ Frost gestuft": { tDays: 14, win: "art", floor: 0.1, holz: "regen", frost: "v2" },
+  "+ ohne Frost": { tDays: 14, win: "art", floor: 0.1, holz: "regen", frost: "ohne" },
+  "+ Holz Luftfeuchte (v2)": { tDays: 14, win: "art", floor: 0.1, holz: "luft", frost: "v2" },
+  "+ Holz Maximum": { tDays: 14, win: "art", floor: 0.1, holz: "max", frost: "v2" },
+  "+ Holz Mittel": { tDays: 14, win: "art", floor: 0.1, holz: "mittel", frost: "v2" },
+  "Holz Regen + Bodenfeuchte": { tDays: 14, win: "art", floor: 0.1, holz: "regen", frost: "v2", soilW: best.p.soilW },
+  "Holz Mittel + Bodenfeuchte": { tDays: 14, win: "art", floor: 0.1, holz: "mittel", frost: "v2", soilW: best.p.soilW },
+};
+res.bausteine = {};
+for (const [name, o] of Object.entries(V)) {
+  const sc = variant(o);
+  const a = evaluate(sc, "saison", all);
+  res.bausteine[name] = { saison: a.auc, boden: evaluate(sc, "saison", all, boden).auc, holz: evaluate(sc, "saison", all, (id) => !boden(id)).auc, jahr: evaluate(sc, "jahr", all).auc, per: Object.fromEntries(Object.entries(a.per).map(([k, v]) => [k, v.auc])) };
+}
+res.holzArten = {};
+for (const s of SPECIES.filter((x) => x.growsOn === "holz")) {
+  const one = (id: string) => id === s.id;
+  res.holzArten[s.id] = { regen: evaluate((e) => moistureFactor(W[e.cell], e.i, K, DEFAULT_PARAMS), "saison", all, one).auc, luft14: evaluate((e) => meanOver(W[e.cell].rh, e.i, 14), "saison", all, one).auc, luft7: evaluate((e) => meanOver(W[e.cell].rh, e.i, 7), "saison", all, one).auc };
 }
 writeFileSync("bt/ergebnis.json", JSON.stringify(res, null, 1));
 console.log("ERGEBNIS " + JSON.stringify(res));
