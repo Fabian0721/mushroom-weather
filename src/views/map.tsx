@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Place } from "../api/openmeteo";
 import { fetchGrid } from "../api/openmeteo";
 import { loadGermany, type GermanyData } from "../api/germany";
+import { loadWald, type WaldData } from "../api/wald";
+import type { Wald } from "../model/standort";
 import type { Weather } from "../model/core";
 import { dateLong, dayLabel, frostStats, level, LEVEL_LABEL, localToday, mapIndex, type Forecast, type MapMode } from "../model/forecast";
 import { SPECIES } from "../data/species";
@@ -37,6 +39,8 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
   const [de, setDe] = useState<GermanyData | null | undefined>(undefined);
   const [view, setView] = useState<View>("index");
   const [mode, setMode] = useState<MapMode>("alle");
+  const [wald, setWald] = useState<WaldData | null>(null);
+  const [useWald, setUseWald] = useState(true);
   const [zoom, setZoom] = useState(8);
   const [fineTick, setFineTick] = useState(0);
   const [status, setStatus] = useState("");
@@ -71,7 +75,7 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
     };
   }, [place.lat, place.lon]);
 
-  useEffect(() => { loadGermany().then(setDe); }, []);
+  useEffect(() => { loadGermany().then(setDe); loadWald().then(setWald); }, []);
 
   const today = fc?.days[0]?.date ?? localToday();
   const dayIdx = (w: Weather) => {
@@ -80,20 +84,22 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
   };
 
   const fmt = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 1 });
-  const tip = (w: Weather, i: number) => {
+  const pct = (v: number) => Math.round(v * 100);
+  const tip = (w: Weather, i: number, f: Wald | null) => {
     const fr = frostStats(w, i);
     const frostTxt = fr.frostDays ? `${fr.frostDays} Frosttage, tiefster Wert ${fmt(fr.min)} °C` : "kein Frost in 14 Tagen";
     if (view === "frost") return frostTxt;
-    const v = mapIndex(w, i, mode);
-    return `<b>${Math.round(v)}</b> von 100, ${LEVEL_LABEL[level(v)]}<br>${frostTxt}`;
+    const v = mapIndex(w, i, mode, useWald ? f : null);
+    const waldTxt = f ? `<br>Wald ${pct(f.nadel + f.laub)} % (Nadel ${pct(f.nadel)} %, Laub ${pct(f.laub)} %)` : "";
+    return `<b>${Math.round(v)}</b> von 100, ${LEVEL_LABEL[level(v)]}<br>${frostTxt}${waldTxt}`;
   };
 
-  const style = (w: Weather, i: number, opacity: number) => {
+  const style = (w: Weather, i: number, opacity: number, f: Wald | null) => {
     if (view === "frost") {
       const c = frostColor(frostStats(w, i).min);
       return c ? { fillColor: c, fillOpacity: Math.min(0.75, opacity + 0.1) } : { fillColor: "#ffffff", fillOpacity: 0.05 };
     }
-    return { fillColor: COLORS[level(mapIndex(w, i, mode))], fillOpacity: opacity };
+    return { fillColor: COLORS[level(mapIndex(w, i, mode, useWald ? f : null))], fillOpacity: opacity };
   };
 
   // Deutschland-Raster
@@ -106,11 +112,12 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
       const i = dayIdx(w);
       if (i < 0) return;
       const [la, lo] = de.points[n];
+      const f = wald?.at(la, lo, de.stepLat, de.stepLon) ?? null;
       m.L.rectangle([[la - de.stepLat / 2, lo - de.stepLon / 2], [la + de.stepLat / 2, lo + de.stepLon / 2]], {
-        renderer: m.renderer, stroke: !fineOn, color: "#ffffff", weight: 0.6, opacity: 0.5, ...style(w, i, fineOn ? 0.18 : 0.55),
-      }).bindTooltip(tip(w, i), { sticky: true }).addTo(m.coarse);
+        renderer: m.renderer, stroke: !fineOn, color: "#ffffff", weight: 0.6, opacity: 0.5, ...style(w, i, fineOn ? 0.18 : 0.55, f),
+      }).bindTooltip(tip(w, i, f), { sticky: true }).addTo(m.coarse);
     });
-  }, [ready, de, sel, today, view, mode, zoom >= FINE_ZOOM]);
+  }, [ready, de, sel, today, view, mode, wald, useWald, zoom >= FINE_ZOOM]);
 
   // Feinraster beim Reinzoomen
   useEffect(() => {
@@ -128,9 +135,10 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
         if (!w) continue;
         const i = dayIdx(w);
         if (i < 0) continue;
+        const f = wald?.at(la, lo, FINE_LAT, FINE_LON) ?? null;
         m.L.rectangle([[la - FINE_LAT / 2, lo - FINE_LON / 2], [la + FINE_LAT / 2, lo + FINE_LON / 2]], {
-          renderer: m.renderer, stroke: true, color: "#ffffff", weight: 0.5, opacity: 0.6, ...style(w, i, 0.55),
-        }).bindTooltip(tip(w, i), { sticky: true }).addTo(m.fine);
+          renderer: m.renderer, stroke: true, color: "#ffffff", weight: 0.5, opacity: 0.6, ...style(w, i, 0.55, f),
+        }).bindTooltip(tip(w, i, f), { sticky: true }).addTo(m.fine);
       }
     };
     const missing = pts.filter(([la, lo]) => !fineCache.has(fineKey(la, lo)));
@@ -153,7 +161,7 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
         .catch((e) => { if (e.name !== "AbortError") setStatus(errorText(e.message)); });
     }, 600);
     return () => { clearTimeout(t); ctl.abort(); };
-  }, [ready, fineTick, sel, today, view, mode]);
+  }, [ready, fineTick, sel, today, view, mode, wald, useWald]);
 
   const d = fc?.days[sel];
   const allDe = () => M.current?.map.fitBounds([[47.2, 5.8], [55.1, 15.1]]);
@@ -194,13 +202,19 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
                 </label>
               </div>
             )}
+            {view === "index" && wald && (
+              <div class="filters" role="group" aria-label="Standort" style={{ margin: 0 }}>
+                <button aria-pressed={useWald} onClick={() => setUseWald(!useWald)}>Wald einrechnen</button>
+              </div>
+            )}
           </div>
           <div class="legend" aria-label="Legende">
             {view === "index"
               ? COLORS.map((c, i) => <span><i style={{ "--c": c } as any} />{LEVEL_LABEL[i as 0]}</span>)
               : [<span><i style={{ "--c": "#ffffff", outline: "1px solid var(--line)" } as any} />kein Frost</span>, ...FROST.map((f) => <span><i style={{ "--c": f.color } as any} />{f.label}</span>)]}
             {view === "index" && mode === "winter" && <span>Winterpilze: Austern-Seitling, Samtfußrübling, Judasohr</span>}
-            {view === "index" && mode === "alle" && <span>Alle Speisepilze ohne Winterpilze. Frost unter −2 °C in den letzten 14 Tagen drückt den Index auf fast null.</span>}
+            {view === "index" && mode === "alle" && <span>Alle Speisepilze ohne Winterpilze. Frost unter −2 °C in den letzten 14 Tagen drückt Röhrlinge und die meisten Herbstpilze stark.</span>}
+            {view === "index" && wald && useWald && <span>Standort eingerechnet: Wo der passende Wald fehlt (Nadel- oder Laubwald je nach Art), sinkt der Index.</span>}
           </div>
         </div>
         <div class="mapbox">
@@ -216,7 +230,7 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
           )}
         </div>
         <p class="small muted" style={{ marginTop: "12px" }}>
-          Die Karte zeigt Wetterbedingungen, keine Fundstellen. Ob Pilze wachsen, hängt vor Ort vor allem vom Wald ab: Achte auf Baumarten, Boden und Schutzgebiete. In
+          Die Karte zeigt Wetter und Waldanteil, keine Fundstellen. Vor Ort entscheiden Baumarten, Boden und Alter des Waldes.{wald && " Walddaten: Copernicus Global Land Cover 100 m (2019)."} In
           Naturschutzgebieten ist Sammeln verboten.{stand && ` Deutschland-Raster (ca. 25 km) vom ${stand} Uhr, wird jede Nacht neu berechnet.`}
         </p>
         <Attribution />

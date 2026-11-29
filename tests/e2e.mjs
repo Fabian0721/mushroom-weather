@@ -36,6 +36,8 @@ const germany = JSON.stringify({
   tmin: GRID.map(([la, lo]) => enc(fc.daily.temperature_2m_min.map((v) => v + (49.4 - la) * 0.8 + (lo - 10) * 0.3))),
   tmax: GRID.map(([la]) => enc(fc.daily.temperature_2m_max.map((v) => v + (49.4 - la) * 0.8))),
   et0: GRID.map(() => enc(fc.daily.et0_fao_evapotranspiration)),
+  rh: GRID.map(() => fc.daily.relative_humidity_2m_mean),
+  soil: GRID.map(() => fc.daily.soil_moisture_0_to_7cm_mean.map((v) => (v == null ? null : Math.round(v * 1000)))),
 });
 let gridCalls = 0;
 

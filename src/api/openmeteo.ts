@@ -1,6 +1,6 @@
 import type { Weather } from "../model/core";
 
-const DAILY = "precipitation_sum,temperature_2m_mean,temperature_2m_min,temperature_2m_max,et0_fao_evapotranspiration";
+const DAILY = "precipitation_sum,temperature_2m_mean,temperature_2m_min,temperature_2m_max,et0_fao_evapotranspiration,relative_humidity_2m_mean,soil_moisture_0_to_7cm_mean";
 export const PAST_DAYS = 45;
 export const FORECAST_DAYS = 16;
 
@@ -18,6 +18,8 @@ interface RawDaily {
   temperature_2m_min: (number | null)[];
   temperature_2m_max: (number | null)[];
   et0_fao_evapotranspiration: (number | null)[];
+  relative_humidity_2m_mean?: (number | null)[];
+  soil_moisture_0_to_7cm_mean?: (number | null)[];
   weather_code?: (number | null)[];
   precipitation_probability_max?: (number | null)[];
 }
@@ -33,6 +35,8 @@ function toWeather(d: RawDaily): Weather {
     tmin: num(d.temperature_2m_min),
     tmax: num(d.temperature_2m_max),
     et0: rainNum(d.et0_fao_evapotranspiration),
+    rh: d.relative_humidity_2m_mean ? num(d.relative_humidity_2m_mean) : undefined,
+    soil: d.soil_moisture_0_to_7cm_mean ? num(d.soil_moisture_0_to_7cm_mean) : undefined,
   };
 }
 

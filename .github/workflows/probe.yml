@@ -8,4 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          echo "FIX $(curl -sS -m 60 'https://api.open-meteo.com/v1/forecast?latitude=49.4077&longitude=8.6908&daily=relative_humidity_2m_mean,soil_moisture_0_to_7cm_mean&start_date=2026-10-15&end_date=2026-12-14&timezone=auto')"
+          for h in historical-forecast-api archive-api; do
+            echo "PROBE $h $(curl -sS -m 90 -o /tmp/o -w '%{http_code} %{time_total}s %{size_download}B' "https://$h.open-meteo.com/v1/$( [ $h = archive-api ] && echo archive || echo forecast )?latitude=49.4&longitude=8.7&start_date=2025-09-01&end_date=2025-09-30&daily=precipitation_sum,soil_moisture_0_to_7cm_mean,relative_humidity_2m_mean&timezone=Europe%2FBerlin" 2>&1) $(head -c 200 /tmp/o)"
+          done
+          echo "PROBE lang $(curl -sS -m 150 -o /tmp/o -w '%{http_code} %{time_total}s %{size_download}B' 'https://historical-forecast-api.open-meteo.com/v1/forecast?latitude=49.4,50.2&longitude=8.7,9.1&start_date=2021-11-01&end_date=2025-11-22&daily=precipitation_sum,temperature_2m_mean,temperature_2m_min,temperature_2m_max,et0_fao_evapotranspiration,relative_humidity_2m_mean,soil_moisture_0_to_7cm_mean&timezone=Europe%2FBerlin' 2>&1) $(head -c 200 /tmp/o)"
