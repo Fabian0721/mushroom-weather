@@ -97,6 +97,7 @@ export function Knowledge({ topbar }: { topbar: ComponentChildren }) {
               </div>
             ))}
           </div>
+          <p class="tiny muted" style={{ marginTop: "-4px" }}>Trefferquote übers Jahr je Art. Die Balken beginnen bei 0,5 (Raten).</p>
           <p class="small muted">
             Ehrliche Einordnung: Die Jahreszeit erklärt den größten Teil. Innerhalb der Saison verbessert das Wetter die Trefferquote messbar, aber nicht stark (von {de(BACKTEST.aucSeason.old)} auf{" "}
             {de(BACKTEST.aucSeason.model)}), am deutlichsten bei Morcheln und Steinpilzen. Holzbewohnende Arten wie der Austern-Seitling hängen kaum vom Regen ab. Funddaten aus

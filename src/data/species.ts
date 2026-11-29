@@ -133,9 +133,7 @@ export const SPECIES: Species[] = [
     substrate: "Totes Laubholz",
     beginner: true,
     kitchen: "Gebraten. Ältere Exemplare werden zäh.",
-    lookalikes: [
-      { name: "Gelbstieliger Muschelseitling", danger: "ungeniessbar", note: "Kleiner, zäh, mit gelbem Stielansatz." },
-    ],
+    lookalikes: [],
   },
   {
     id: "samtfussruebling", name: "Samtfußrübling", latin: "Flammulina velutipes", shape: "lamelle",
@@ -180,9 +178,7 @@ export const SPECIES: Species[] = [
     substrate: "Boden und morsches Holz im Moos",
     beginner: true,
     kitchen: "Gebraten oder getrocknet.",
-    lookalikes: [
-      { name: "Falscher Pfifferling", danger: "ungeniessbar", note: "Echte Lamellen, orange." },
-    ],
+    lookalikes: [],
   },
   {
     id: "semmelstoppelpilz", name: "Semmelstoppelpilz", latin: "Hydnum repandum", shape: "roehrling",
@@ -210,7 +206,7 @@ export const SPECIES: Species[] = [
     id: "schwefelporling", name: "Schwefelporling", latin: "Laetiporus sulphureus", shape: "konsole",
     temp: T_SUMMER, frostTolerant: false, months: [90, 99, 68, 311, 2178, 950, 483, 1559, 1960, 661, 132, 101],
     gbifKey: 9072021, gbifCount: 8592,
-    habitat: "Leuchtend gelb-orange Konsolen an Laubholz, vor allem Eiche, Weide und Robinie.",
+    habitat: "Leuchtend gelb-orange Konsolen an Laubholz, vor allem an Eichen, Weiden und Obstbäumen.",
     substrate: "Lebendes und totes Laubholz",
     beginner: false,
     kitchen: "Nur junge, saftige Ränder, gut durchgegart. Nicht von Eibe oder Robinie sammeln. Unverträglichkeiten sind möglich.",
@@ -284,7 +280,7 @@ export const SPECIES: Species[] = [
     beginner: false,
     kitchen: "Karottenrote Milch. Gebraten oder gegrillt. Urin kann sich rötlich färben, das ist harmlos.",
     lookalikes: [
-      { name: "Milchlinge mit weißer Milch", danger: "giftig", note: "Zum Beispiel der Birken-Milchling: scharf und giftig." },
+      { name: "Milchlinge mit weißer Milch", danger: "giftig", note: "Zum Beispiel der Birken-Reizker (Zottiger Reizker): scharf und giftig." },
     ],
   },
   {
