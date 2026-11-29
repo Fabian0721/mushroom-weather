@@ -1,0 +1,50 @@
+name: Backtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [modell-v2]
+    paths: ["scripts/backtest/**", ".github/workflows/backtest.yml"]
+
+jobs:
+  funde:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsx scripts/backtest/gbif.ts
+      - uses: actions/upload-artifact@v4
+        with: { name: funde, path: bt }
+
+  wetter:
+    needs: funde
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { part: [0, 1, 2] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: funde, path: bt }
+      - run: npx tsx scripts/backtest/wetter.ts
+        env: { PART: "${{ matrix.part }}", PARTS: "3" }
+      - uses: actions/upload-artifact@v4
+        with: { name: "wetter-${{ matrix.part }}", path: "bt/wetter-*.json" }
+
+  analyse:
+    needs: wetter
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { path: bt, merge-multiple: true }
+      - run: npx tsx scripts/backtest/analyse.ts
+      - uses: actions/upload-artifact@v4
+        with: { name: ergebnis, path: bt/ergebnis.json }

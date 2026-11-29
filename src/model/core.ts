@@ -1,13 +1,14 @@
 /**
- * Pilz-Index: transparentes Prognosemodell.
+ * Pilz-Index, Modell v2: transparentes Prognosemodell.
  *
- * Index (0 bis 100) = 100 × S × K × (0,25 + 0,75 × √F × T)
- *   F  Feuchte: gewichteter Regen der letzten Wochen (Kern mit Höhepunkt nach ca. 1 bis 2 Wochen)
- *   T  Temperatur: Eignung der 7-Tage-Mitteltemperatur für die Artgruppe
+ * Index (0 bis 100) = 100 × S × K × (floor + (1 − floor) × M × T)
+ *   M  Feuchte. Bodenpilze: Regen der letzten Wochen (Kern mit Höhepunkt nach 1 bis 2 Wochen), gemischt mit der
+ *      Bodenfeuchte. Holzpilze: Luftfeuchte der letzten 14 Tage.
+ *   T  Temperatur: Eignung der 14-Tage-Mitteltemperatur für die Art
  *   S  Saison: Anteil der Funde im Jahresverlauf (aus GBIF-Funddaten Deutschland)
- *   K  Korrektur: Frost und Hitze
+ *   K  Frost (je Artgruppe gestuft) und Hitze
  *
- * Diese Datei hat keine Abhängigkeiten, damit sie auch im Backtest-Skript laufen kann.
+ * Diese Datei hat keine Abhängigkeiten, damit sie auch im Backtest-Skript läuft.
  */
 
 export interface Weather {
@@ -17,6 +18,8 @@ export interface Weather {
   tmin: number[];
   tmax: number[];
   et0: number[]; // mm Verdunstung (FAO)
+  rh?: number[]; // % mittlere Luftfeuchte
+  soil?: number[]; // m³/m³ Bodenfeuchte 0 bis 7 cm
 }
 
 export interface ModelParams {
@@ -26,21 +29,38 @@ export interface ModelParams {
   r0: number; // Sättigung: mm/Tag gewichteter Netto-Regen, ab dem F gegen 1 geht
   etC: number; // Anteil der Verdunstung, der vom Regen abgezogen wird
   floor: number; // Anteil des Index, den die Saison allein trägt
+  tDays: number; // Mittelungszeitraum Temperatur
+  hDays: number; // Mittelungszeitraum Luftfeuchte
+  h0: number; // Luftfeuchte, ab der Holzpilze wachsen (%)
+  hRange: number; // Spanne bis zum vollen Wert (%)
+  soilW: number; // Gewicht der Bodenfeuchte bei Bodenpilzen (0 = nur Regen)
+  soilDays: number;
+  soil0: number; // m³/m³
+  soilRange: number;
 }
 
-/** Im Backtest kalibriert (GBIF-Funde 2023 bis 2025, 60 Orte in Deutschland), siehe src/data/backtest.ts */
-export const DEFAULT_PARAMS: ModelParams = { kShape: 3, kScale: 3.5, kLen: 35, r0: 0.8, etC: 0.5, floor: 0.25 };
+/** Im Backtest kalibriert, siehe src/data/backtest.ts und scripts/backtest/ */
+export const DEFAULT_PARAMS: ModelParams = {
+  kShape: 3, kScale: 3.5, kLen: 35, r0: 0.8, etC: 0.5, floor: 0.1, tDays: 14, hDays: 14, h0: 70, hRange: 20,
+  soilW: 0, soilDays: 7, soil0: 0.25, soilRange: 0.15,
+};
 
 /** Temperatur-Trapez: [ab hier möglich, ab hier ideal, bis hier ideal, bis hier möglich] in °C */
 export type TempWindow = [number, number, number, number];
 
+/** keiner: Winterpilze. fruehjahr: Morcheln. spaet: Spätherbst-Arten. herbst: alle übrigen. */
+export type FrostClass = "keiner" | "fruehjahr" | "spaet" | "herbst";
+
 export interface ModelSpecies {
   id: string;
   temp: TempWindow;
-  frostTolerant: boolean;
+  growsOn: "boden" | "holz";
+  frost: FrostClass;
   /** Funde je Monat (Jan bis Dez) */
   months: number[];
 }
+
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export function kernel(p: ModelParams): number[] {
   const k: number[] = [];
@@ -66,13 +86,28 @@ export function moistureFactor(w: Weather, i: number, k: number[], p: ModelParam
   return 1 - Math.exp(-Math.max(0, r) / p.r0);
 }
 
-export function mean7(w: Weather, i: number): number {
+export function meanOver(a: number[] | undefined, i: number, days: number): number {
+  if (!a) return NaN;
   let s = 0, n = 0;
-  for (let d = Math.max(0, i - 6); d <= i; d++) {
-    const v = w.tmean[d];
+  for (let d = Math.max(0, i - days + 1); d <= i; d++) {
+    const v = a[d];
     if (v != null && !Number.isNaN(v)) { s += v; n++; }
   }
   return n ? s / n : NaN;
+}
+
+export const mean7 = (w: Weather, i: number) => meanOver(w.tmean, i, 7);
+
+/** Luftfeuchte-Faktor (0 bis 1), NaN wenn keine Daten */
+export function humidityFactor(w: Weather, i: number, p: ModelParams): number {
+  const h = meanOver(w.rh, i, p.hDays);
+  return Number.isNaN(h) ? NaN : clamp01((h - p.h0) / p.hRange);
+}
+
+/** Bodenfeuchte-Faktor (0 bis 1), NaN wenn keine Daten */
+export function soilFactor(w: Weather, i: number, p: ModelParams): number {
+  const s = meanOver(w.soil, i, p.soilDays);
+  return Number.isNaN(s) ? NaN : clamp01((s - p.soil0) / p.soilRange);
 }
 
 export function trapezoid(t: number, [a, b, c, d]: TempWindow): number {
@@ -85,30 +120,28 @@ export function trapezoid(t: number, [a, b, c, d]: TempWindow): number {
 
 export function minTmin(w: Weather, i: number, days: number): number {
   let m = Infinity;
-  for (let d = Math.max(0, i - days + 1); d <= i; d++) m = Math.min(m, w.tmin[d] ?? Infinity);
+  for (let d = Math.max(0, i - days + 1); d <= i; d++) { const v = w.tmin[d]; if (v != null && v < m) m = v; }
   return m;
 }
 
 export function maxTmax(w: Weather, i: number, days: number): number {
   let m = -Infinity;
-  for (let d = Math.max(0, i - days + 1); d <= i; d++) m = Math.max(m, w.tmax[d] ?? -Infinity);
+  for (let d = Math.max(0, i - days + 1); d <= i; d++) { const v = w.tmax[d]; if (v != null && v > m) m = v; }
   return m;
 }
 
-/** Frost-Faktor: Frost der letzten 14 Tage beendet die Saison der meisten Arten, Winterpilze vertragen ihn */
-export function frostFactor(w: Weather, i: number, frostTolerant: boolean): number {
-  if (frostTolerant) return 1;
+/** Frost-Faktor aus dem tiefsten Wert der letzten 14 Tage, gestuft je Artgruppe */
+export function frostFactor(w: Weather, i: number, cls: FrostClass): number {
+  if (cls === "keiner") return 1;
   const m = minTmin(w, i, 14);
-  if (m <= -4) return 0.03;
-  if (m <= -2) return 0.08;
-  if (m <= -1) return 0.4;
-  if (m < 0) return 0.7;
-  return 1;
+  if (cls === "fruehjahr") return m <= -2 ? 0.5 : 1;
+  if (cls === "spaet") return m <= -4 ? 0.5 : m <= -2 ? 0.7 : 1;
+  return m <= -4 ? 0.2 : m <= -2 ? 0.4 : m < 0 ? 0.8 : 1;
 }
 
 /** Abzug für Frost (letzte 14 Tage) und Hitze (letzte 5 Tage) */
-export function correction(w: Weather, i: number, frostTolerant: boolean): number {
-  let k = frostFactor(w, i, frostTolerant);
+export function correction(w: Weather, i: number, cls: FrostClass): number {
+  let k = frostFactor(w, i, cls);
   const hmax = maxTmax(w, i, 5);
   if (hmax >= 32) k *= 0.5;
   else if (hmax >= 29) k *= 0.75;
@@ -129,23 +162,31 @@ export function seasonFactor(months: number[], isoDate: string): number {
 }
 
 export interface Factors {
-  F: number;
+  F: number; // Regen-Feuchte 0 bis 1
+  H: number; // Luftfeuchte-Faktor (NaN ohne Daten)
+  B: number; // Bodenfeuchte-Faktor (NaN ohne Daten)
+  M: number; // wirksame Feuchte der Art
   T: number;
   S: number;
   K: number;
   wet: number; // mm/Tag gewichtet
-  t7: number;
+  tMean: number; // Mitteltemperatur über tDays
   index: number;
 }
 
 export function speciesFactors(sp: ModelSpecies, w: Weather, i: number, k: number[], p: ModelParams): Factors {
   const F = moistureFactor(w, i, k, p);
-  const t7 = mean7(w, i);
-  const T = trapezoid(t7, sp.temp);
+  const H = humidityFactor(w, i, p);
+  const B = soilFactor(w, i, p);
+  const rainM = Math.sqrt(F);
+  let M: number;
+  if (sp.growsOn === "holz") M = Number.isNaN(H) ? rainM : H;
+  else M = p.soilW > 0 && !Number.isNaN(B) ? (1 - p.soilW) * rainM + p.soilW * B : rainM;
+  const tMean = meanOver(w.tmean, i, p.tDays);
+  const T = trapezoid(tMean, sp.temp);
   const S = seasonFactor(sp.months, w.time[i]);
-  const K = correction(w, i, sp.frostTolerant);
-  const W = Math.sqrt(F) * T;
-  return { F, T, S, K, wet: wetness(w, i, k, p), t7, index: 100 * S * K * (p.floor + (1 - p.floor) * W) };
+  const K = correction(w, i, sp.frost);
+  return { F, H, B, M, T, S, K, wet: wetness(w, i, k, p), tMean, index: 100 * S * K * (p.floor + (1 - p.floor) * M * T) };
 }
 
 /** Wahrscheinlichkeits-Rang (AUC) mit Mann-Whitney */
