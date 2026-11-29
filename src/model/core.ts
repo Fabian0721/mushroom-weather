@@ -42,7 +42,7 @@ export interface ModelParams {
 /** Im Backtest kalibriert, siehe src/data/backtest.ts und scripts/backtest/ */
 export const DEFAULT_PARAMS: ModelParams = {
   kShape: 3, kScale: 3.5, kLen: 35, r0: 0.8, etC: 0.5, floor: 0.1, tDays: 14, hDays: 14, h0: 70, hRange: 20,
-  soilW: 0, soilDays: 7, soil0: 0.25, soilRange: 0.15,
+  soilW: 0.25, soilDays: 21, soil0: 0.3, soilRange: 0.1,
 };
 
 /** Temperatur-Trapez: [ab hier möglich, ab hier ideal, bis hier ideal, bis hier möglich] in °C */
@@ -134,7 +134,7 @@ export function maxTmax(w: Weather, i: number, days: number): number {
 export function frostFactor(w: Weather, i: number, cls: FrostClass): number {
   if (cls === "keiner") return 1;
   const m = minTmin(w, i, 14);
-  if (cls === "fruehjahr") return m <= -2 ? 0.5 : 1;
+  if (cls === "fruehjahr") return m <= -4 ? 0.3 : m <= -2 ? 0.5 : 1;
   if (cls === "spaet") return m <= -4 ? 0.5 : m <= -2 ? 0.7 : 1;
   return m <= -4 ? 0.2 : m <= -2 ? 0.4 : m < 0 ? 0.8 : 1;
 }

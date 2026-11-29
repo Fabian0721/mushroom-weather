@@ -103,7 +103,8 @@ const soilAlone: Record<string, number> = {};
 for (const d of [3, 7, 14, 21, 28]) soilAlone[`${d} Tage`] = evaluate((e) => meanOver(W[e.cell].soil, e.i, d), "saison", all, boden).auc;
 const rhAlone = evaluate((e) => meanOver(W[e.cell].rh, e.i, 14), "saison", all, (id) => !boden(id)).auc;
 const rainAlone = evaluate((e) => moistureFactor(W[e.cell], e.i, K, DEFAULT_PARAMS), "saison", all, boden).auc;
-let best = { auc: evaluate(v2score(DEFAULT_PARAMS, winTrain), "saison", train, boden).auc, p: DEFAULT_PARAMS };
+const NO_SOIL = { ...DEFAULT_PARAMS, soilW: 0 };
+let best = { auc: evaluate(v2score(NO_SOIL, winTrain), "saison", train, boden).auc, p: NO_SOIL };
 const base = best.auc;
 const grid: { soilW: number; soilDays: number; soil0: number; soilRange: number; auc: number }[] = [];
 for (const soilW of [0.25, 0.5, 0.75, 1]) for (const soilDays of [7, 14, 21]) for (const soil0 of [0.15, 0.2, 0.25, 0.3]) for (const soilRange of [0.1, 0.15, 0.2]) {
@@ -114,7 +115,7 @@ for (const soilW of [0.25, 0.5, 0.75, 1]) for (const soilDays of [7, 14, 21]) fo
 }
 grid.sort((a, b) => b.auc - a.auc);
 
-const models: Record<string, Score> = { v1: v1score, v2: v2score(DEFAULT_PARAMS, winTrain), v2boden: v2score(best.p, winTrain) };
+const models: Record<string, Score> = { v1: v1score, v2: v2score(NO_SOIL, winTrain), v2boden: v2score(best.p, winTrain) };
 const res: any = {
   datum: new Date().toISOString().slice(0, 10),
   orte: cells.length, funde: ev.filter((e) => e.pos).length, kontrollen: ev.filter((e) => !e.pos).length,
@@ -196,6 +197,7 @@ const V: Record<string, Opt> = {
   "+ Holz Luftfeuchte (v2)": { tDays: 14, win: "art", floor: 0.1, holz: "luft", frost: "v2" },
   "+ Holz Maximum": { tDays: 14, win: "art", floor: 0.1, holz: "max", frost: "v2" },
   "+ Holz Mittel": { tDays: 14, win: "art", floor: 0.1, holz: "mittel", frost: "v2" },
+  "final": { tDays: 14, win: "art", floor: 0.1, holz: "luft", frost: "v2", soilW: best.p.soilW },
   "Holz Regen + Bodenfeuchte": { tDays: 14, win: "art", floor: 0.1, holz: "regen", frost: "v2", soilW: best.p.soilW },
   "Holz Mittel + Bodenfeuchte": { tDays: 14, win: "art", floor: 0.1, holz: "mittel", frost: "v2", soilW: best.p.soilW },
 };
@@ -203,7 +205,25 @@ res.bausteine = {};
 for (const [name, o] of Object.entries(V)) {
   const sc = variant(o);
   const a = evaluate(sc, "saison", all);
-  res.bausteine[name] = { saison: a.auc, boden: evaluate(sc, "saison", all, boden).auc, holz: evaluate(sc, "saison", all, (id) => !boden(id)).auc, jahr: evaluate(sc, "jahr", all).auc, per: Object.fromEntries(Object.entries(a.per).map(([k, v]) => [k, v.auc])) };
+  res.bausteine[name] = { saison: a.auc, boden: evaluate(sc, "saison", all, boden).auc, holz: evaluate(sc, "saison", all, (id) => !boden(id)).auc, jahr: evaluate(sc, "jahr", all).auc, perJahr: Object.fromEntries(Object.entries(evaluate(sc, "jahr", all).per).map(([k, v]) => [k, v.auc])), n: Object.fromEntries(Object.entries(a.per).map(([k, v]) => [k, v.n])), per: Object.fromEntries(Object.entries(a.per).map(([k, v]) => [k, v.auc])) };
+}
+{
+  const A = variant(V["v1"]), B = variant(V["final"]);
+  const sc = ev.filter((e) => e.pos || e.kind === "saison").map((e) => ({ e, a: A(e), b: B(e) }));
+  const d: number[] = [];
+  for (let it = 0; it < 300; it++) {
+    const cnt: Record<string, number> = {};
+    for (let n = 0; n < cells.length; n++) { const c = cells[Math.floor(rnd() * cells.length)]; cnt[c] = (cnt[c] ?? 0) + 1; }
+    let sa = 0, sb = 0, nn = 0;
+    for (const s of SPECIES) {
+      const pa: number[] = [], na: number[] = [], pb: number[] = [], nb: number[] = [];
+      for (const x of sc) { if (x.e.sp !== s.id) continue; for (let r = cnt[x.e.cell] ?? 0; r > 0; r--) { (x.e.pos ? pa : na).push(x.a); (x.e.pos ? pb : nb).push(x.b); } }
+      if (pa.length < 15 || na.length < 15) continue;
+      sa += auc(pa, na) * pa.length; sb += auc(pb, nb) * pa.length; nn += pa.length;
+    }
+    if (nn) d.push((sb - sa) / nn);
+  }
+  res.gewinnFinal95 = [Math.round(q(d, 0.025) * 1000) / 1000, Math.round(q(d, 0.975) * 1000) / 1000];
 }
 res.holzArten = {};
 for (const s of SPECIES.filter((x) => x.growsOn === "holz")) {
