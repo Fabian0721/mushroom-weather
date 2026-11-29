@@ -42,8 +42,15 @@ async function fetchChunk(chunk) {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${chunk.map((p) => p[0]).join(",")}&longitude=${chunk.map((p) => p[1]).join(",")}` +
     `&daily=${VARS.join(",")}&past_days=${PAST}&forecast_days=${FUTURE}&timezone=Europe%2FBerlin`;
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    const res = await fetch(url);
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, { signal: AbortSignal.timeout(60000) });
+    } catch (e) {
+      console.log(`  Netzwerkfehler (${e.cause?.code || e.name}), neuer Versuch in ${20 * attempt} s`);
+      await sleep(20000 * attempt);
+      continue;
+    }
     if (res.ok) {
       const j = await res.json();
       return Array.isArray(j) ? j : [j];
