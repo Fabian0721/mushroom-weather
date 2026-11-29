@@ -2,35 +2,43 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Place } from "../api/openmeteo";
 import { fetchGrid } from "../api/openmeteo";
+import { loadGermany, type GermanyData } from "../api/germany";
 import type { Weather } from "../model/core";
-import { dateLong, dayLabel, level, LEVEL_LABEL, localToday, overallAt, type Forecast } from "../model/forecast";
+import { dateLong, dayLabel, frostStats, level, LEVEL_LABEL, localToday, mapIndex, type Forecast, type MapMode } from "../model/forecast";
+import { SPECIES } from "../data/species";
 import { DayPicker } from "./species";
 import { Attribution } from "./shared";
 import { errorText } from "../app";
 
-const N = 5; // 5 × 5 Raster
-const DLAT = 0.09; // ca. 10 km
-const DLON = 0.13;
 const COLORS = ["#6f8b74", "#b9b98f", "#e6cf7d", "#efb53b", "#f7a20d"];
+const FROST = [
+  { color: "#cfe3f7", label: "bis −2 °C", lo: -2 },
+  { color: "#84b9f3", label: "bis −5 °C", lo: -5 },
+  { color: "#2370cd", label: "bis −10 °C", lo: -10 },
+  { color: "#0e3d7e", label: "kälter", lo: -99 },
+];
+const frostColor = (min: number) => (min >= 0 ? null : FROST.find((f) => min > f.lo)?.color ?? FROST[3].color);
 
-const cache = new Map<string, Weather[]>();
+// Feinraster beim Reinzoomen, live gerechnet
+const FINE_LAT = 0.06; // ca. 7 km
+const FINE_LON = 0.09;
+const FINE_ZOOM = 10;
+const MAX_FINE = 100;
+const fineCache = new Map<string, Weather>();
+const fineKey = (la: number, lo: number) => `${la.toFixed(3)},${lo.toFixed(3)}`;
 
-function gridPoints(p: Place): [number, number][] {
-  const pts: [number, number][] = [];
-  const h = (N - 1) / 2;
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) pts.push([p.lat + (h - r) * DLAT, p.lon + (c - h) * DLON]);
-  return pts;
-}
+type View = "index" | "frost";
 
 export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel: number; setSel: (n: number) => void; fc: Forecast | null; topbar: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<any>(null);
-  const layerRef = useRef<any>(null);
-  const [grid, setGrid] = useState<Weather[] | null>(null);
-  const [status, setStatus] = useState<string>("Lade Karte …");
+  const M = useRef<any>(null);
   const [ready, setReady] = useState(false);
-  const key = `${place.lat.toFixed(3)},${place.lon.toFixed(3)}`;
-  const points = gridPoints(place);
+  const [de, setDe] = useState<GermanyData | null | undefined>(undefined);
+  const [view, setView] = useState<View>("index");
+  const [mode, setMode] = useState<MapMode>("alle");
+  const [zoom, setZoom] = useState(8);
+  const [fineTick, setFineTick] = useState(0);
+  const [status, setStatus] = useState("");
 
   // Karte anlegen
   useEffect(() => {
@@ -39,102 +47,174 @@ export function MapView({ place, sel, setSel, fc, topbar }: { place: Place; sel:
       const [mod] = await Promise.all([import("leaflet"), import("leaflet/dist/leaflet.css")]);
       const L = mod.default;
       if (dead || !box.current) return;
-      const map = L.map(box.current, { zoomControl: true, attributionControl: true, scrollWheelZoom: false, zoomSnap: 0.25 });
+      const map = L.map(box.current, { zoomControl: true, scrollWheelZoom: true, zoomSnap: 0.5, preferCanvas: true, minZoom: 5, maxZoom: 13 });
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 17,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende',
       }).addTo(map);
-      const bounds: [number, number][] = [
-        [place.lat - (N / 2) * DLAT, place.lon - (N / 2) * DLON],
-        [place.lat + (N / 2) * DLAT, place.lon + (N / 2) * DLON],
-      ];
-      map.fitBounds(bounds, { padding: [6, 6] });
-      requestAnimationFrame(() => {
-        if (dead) return;
-        map.invalidateSize();
-        map.fitBounds(bounds, { padding: [6, 6] });
-      });
-      L.circleMarker([place.lat, place.lon], { radius: 7, color: "#fff", weight: 3, fillColor: "#23402f", fillOpacity: 1 })
-        .addTo(map)
-        .bindTooltip(place.name);
-      layerRef.current = L.layerGroup().addTo(map);
-      mapRef.current = { map, L };
+      map.setView([place.lat, place.lon], 8);
+      const renderer = L.canvas({ padding: 0.3 });
+      const coarse = L.layerGroup().addTo(map);
+      const fine = L.layerGroup().addTo(map);
+      L.circleMarker([place.lat, place.lon], { radius: 7, color: "#fff", weight: 3, fillColor: "#23402f", fillOpacity: 1, renderer }).addTo(map).bindTooltip(place.name);
+      map.on("zoomend moveend", () => { setZoom(map.getZoom()); setFineTick((t) => t + 1); });
+      M.current = { map, L, renderer, coarse, fine };
       setReady(true);
-      setStatus((s) => (s === "Lade Karte …" ? "Lade Wetter für die Umgebung …" : s));
+      requestAnimationFrame(() => !dead && map.invalidateSize());
     })();
     return () => {
       dead = true;
-      mapRef.current?.map.remove();
-      mapRef.current = null;
+      M.current?.map.remove();
+      M.current = null;
       setReady(false);
     };
-  }, [key]);
+  }, [place.lat, place.lon]);
 
-  // Wetter für das Raster
-  useEffect(() => {
-    if (cache.has(key)) { setGrid(cache.get(key)!); return; }
-    const ctl = new AbortController();
-    setGrid(null);
-    fetchGrid(points, ctl.signal)
-      .then((g) => { cache.set(key, g); setGrid(g); })
-      .catch((e) => { if (e.name !== "AbortError") setStatus(errorText(e.message)); });
-    return () => ctl.abort();
-  }, [key]);
+  useEffect(() => { loadGermany().then(setDe); }, []);
 
-  // Raster zeichnen
   const today = fc?.days[0]?.date ?? localToday();
+  const dayIdx = (w: Weather) => {
+    const t0 = w.time.indexOf(today);
+    return t0 < 0 ? -1 : t0 + sel < w.time.length ? t0 + sel : -1;
+  };
+
+  const fmt = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 1 });
+  const tip = (w: Weather, i: number) => {
+    const fr = frostStats(w, i);
+    const frostTxt = fr.frostDays ? `${fr.frostDays} Frosttage, tiefster Wert ${fmt(fr.min)} °C` : "kein Frost in 14 Tagen";
+    if (view === "frost") return frostTxt;
+    const v = mapIndex(w, i, mode);
+    return `<b>${Math.round(v)}</b> von 100, ${LEVEL_LABEL[level(v)]}<br>${frostTxt}`;
+  };
+
+  const style = (w: Weather, i: number, opacity: number) => {
+    if (view === "frost") {
+      const c = frostColor(frostStats(w, i).min);
+      return c ? { fillColor: c, fillOpacity: Math.min(0.75, opacity + 0.1) } : { fillColor: "#ffffff", fillOpacity: 0.05 };
+    }
+    return { fillColor: COLORS[level(mapIndex(w, i, mode))], fillOpacity: opacity };
+  };
+
+  // Deutschland-Raster
   useEffect(() => {
-    const m = mapRef.current;
-    if (!m || !grid) return;
-    const { L } = m;
-    const layer = layerRef.current;
-    layer.clearLayers();
-    grid.forEach((w, n) => {
-      let i0 = w.time.indexOf(today);
-      if (i0 < 0) i0 = 45;
-      const i = Math.min(i0 + sel, w.time.length - 1);
-      const v = overallAt(w, i);
-      const lv = level(v);
-      const [la, lo] = points[n];
-      L.rectangle(
-        [[la - DLAT / 2, lo - DLON / 2], [la + DLAT / 2, lo + DLON / 2]],
-        { stroke: true, color: "#ffffff", weight: 1, opacity: 0.6, fillColor: COLORS[lv], fillOpacity: 0.5 },
-      )
-        .bindTooltip(`<b>${Math.round(v)}</b> von 100, ${LEVEL_LABEL[lv]}`, { direction: "center", className: "celltip" })
-        .addTo(layer);
+    const m = M.current;
+    if (!m || !de) return;
+    m.coarse.clearLayers();
+    const fineOn = zoom >= FINE_ZOOM;
+    de.weather.forEach((w, n) => {
+      const i = dayIdx(w);
+      if (i < 0) return;
+      const [la, lo] = de.points[n];
+      m.L.rectangle([[la - de.stepLat / 2, lo - de.stepLon / 2], [la + de.stepLat / 2, lo + de.stepLon / 2]], {
+        renderer: m.renderer, stroke: !fineOn, color: "#ffffff", weight: 0.6, opacity: 0.5, ...style(w, i, fineOn ? 0.18 : 0.55),
+      }).bindTooltip(tip(w, i), { sticky: true }).addTo(m.coarse);
     });
-    setStatus("");
-  }, [grid, sel, today, ready]);
+  }, [ready, de, sel, today, view, mode, zoom >= FINE_ZOOM]);
+
+  // Feinraster beim Reinzoomen
+  useEffect(() => {
+    const m = M.current;
+    if (!m) return;
+    if (zoom < FINE_ZOOM) { m.fine.clearLayers(); setStatus(""); return; }
+    const b = m.map.getBounds();
+    const pts: [number, number][] = [];
+    for (let la = Math.floor(b.getSouth() / FINE_LAT) * FINE_LAT; la <= b.getNorth() + FINE_LAT / 2; la += FINE_LAT)
+      for (let lo = Math.floor(b.getWest() / FINE_LON) * FINE_LON; lo <= b.getEast() + FINE_LON / 2; lo += FINE_LON) pts.push([+la.toFixed(3), +lo.toFixed(3)]);
+    const draw = () => {
+      m.fine.clearLayers();
+      for (const [la, lo] of pts) {
+        const w = fineCache.get(fineKey(la, lo));
+        if (!w) continue;
+        const i = dayIdx(w);
+        if (i < 0) continue;
+        m.L.rectangle([[la - FINE_LAT / 2, lo - FINE_LON / 2], [la + FINE_LAT / 2, lo + FINE_LON / 2]], {
+          renderer: m.renderer, stroke: true, color: "#ffffff", weight: 0.5, opacity: 0.6, ...style(w, i, 0.55),
+        }).bindTooltip(tip(w, i), { sticky: true }).addTo(m.fine);
+      }
+    };
+    const missing = pts.filter(([la, lo]) => !fineCache.has(fineKey(la, lo)));
+    draw();
+    if (!missing.length) { setStatus(""); return; }
+    if (missing.length > MAX_FINE) { setStatus("Für das Feinraster etwas näher heranzoomen."); return; }
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      setStatus("Feinraster wird berechnet …");
+      const chunks: [number, number][][] = [];
+      for (let k = 0; k < missing.length; k += 50) chunks.push(missing.slice(k, k + 50));
+      (async () => {
+        for (const c of chunks) {
+          const ws = await fetchGrid(c, ctl.signal);
+          ws.forEach((w, n) => fineCache.set(fineKey(c[n][0], c[n][1]), w));
+          draw();
+        }
+      })()
+        .then(() => setStatus(""))
+        .catch((e) => { if (e.name !== "AbortError") setStatus(errorText(e.message)); });
+    }, 600);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [ready, fineTick, sel, today, view, mode]);
 
   const d = fc?.days[sel];
+  const allDe = () => M.current?.map.fitBounds([[47.2, 5.8], [55.1, 15.1]]);
+  const home = () => M.current?.map.setView([place.lat, place.lon], 11);
+  const stand = de ? new Date(de.generated).toLocaleString("de-DE", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  const when = d ? (d.offset === 0 ? "heute" : `${dayLabel(d)}, ${dateLong(d.date)}`) : "heute";
+
   return (
     <>
       <header class="pagehead">
         {topbar}
         <div class="wrap">
-          <h1>Pilzwetter in der Umgebung</h1>
+          <h1>Pilzkarte Deutschland</h1>
           <p>
-            Pilz-Index im Umkreis von etwa 25 km um {place.name}
-            {d ? `, ${dayLabel(d).toLowerCase() === "heute" ? "heute" : dayLabel(d)} ${dateLong(d.date)}` : ""}. Je wärmer die Farbe, desto besser die Bedingungen.
+            {view === "frost" ? `Wo es in den 14 Tagen bis ${when} Frost gab.` : `Wo die Bedingungen ${when} am besten sind.`} Zoom hinein, dann rechnet die Karte für deinen
+            Ausschnitt ein feineres Raster von etwa 7 km.
           </p>
         </div>
       </header>
       <main class="content wrap">
         <div class="maptools">
           {fc && <DayPicker fc={fc} sel={sel} setSel={setSel} />}
+          <div class="ctlrow">
+            <div class="filters" role="group" aria-label="Anzeige" style={{ margin: 0 }}>
+              <button aria-pressed={view === "index"} onClick={() => setView("index")}>Pilz-Index</button>
+              <button aria-pressed={view === "frost"} onClick={() => setView("frost")}>Frost 14 Tage</button>
+            </div>
+            {view === "index" && (
+              <label class="select">
+                <span class="sr">Pilze</span>
+                <select value={mode} onChange={(e) => setMode((e.target as HTMLSelectElement).value)}>
+                  <option value="alle">Alle Speisepilze</option>
+                  <option value="winter">Winterpilze</option>
+                  <optgroup label="Einzelne Art">
+                    {SPECIES.map((s) => <option value={s.id}>{s.name}</option>)}
+                  </optgroup>
+                </select>
+              </label>
+            )}
+          </div>
           <div class="legend" aria-label="Legende">
-            {COLORS.map((c, i) => (
-              <span><i style={{ "--c": c } as any} />{LEVEL_LABEL[i as 0]}</span>
-            ))}
+            {view === "index"
+              ? COLORS.map((c, i) => <span><i style={{ "--c": c } as any} />{LEVEL_LABEL[i as 0]}</span>)
+              : [<span><i style={{ "--c": "#ffffff", outline: "1px solid var(--line)" } as any} />kein Frost</span>, ...FROST.map((f) => <span><i style={{ "--c": f.color } as any} />{f.label}</span>)]}
+            {view === "index" && mode === "winter" && <span>Winterpilze: Austern-Seitling, Samtfußrübling, Judasohr</span>}
           </div>
         </div>
         <div class="mapbox">
           <div ref={box} style={{ position: "absolute", inset: 0 }} />
-          {status && <div class="map-status" role="status">{status}</div>}
+          <div class="map-btns">
+            <button class="btn" onClick={allDe}>Ganz Deutschland</button>
+            <button class="btn" onClick={home}>{place.name}</button>
+          </div>
+          {(status || !de) && (
+            <div class="map-status" role="status">
+              {status || (de === undefined ? "Lade Deutschland-Daten …" : "Deutschland-Daten noch nicht verfügbar. Zoom hinein für das Feinraster.")}
+            </div>
+          )}
         </div>
         <p class="small muted" style={{ marginTop: "12px" }}>
-          Die Karte zeigt Wetterbedingungen in Rasterfeldern von etwa 10 km, keine Fundstellen. Ob Pilze wachsen, hängt vor Ort vor allem vom Wald ab:
-          Achte auf Baumarten, Boden und Schutzgebiete. In Naturschutzgebieten ist Sammeln verboten.
+          Die Karte zeigt Wetterbedingungen, keine Fundstellen. Ob Pilze wachsen, hängt vor Ort vor allem vom Wald ab: Achte auf Baumarten, Boden und Schutzgebiete. In
+          Naturschutzgebieten ist Sammeln verboten.{stand && ` Deutschland-Raster (ca. 25 km) vom ${stand} Uhr, wird jede Nacht neu berechnet.`}
         </p>
         <Attribution />
       </main>

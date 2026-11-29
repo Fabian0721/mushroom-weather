@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *" # jede Nacht: Deutschland-Raster neu berechnen und veröffentlichen
 
 permissions:
   contents: read
@@ -12,7 +14,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +28,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Wetter für ganz Deutschland laden
+        if: github.ref == 'refs/heads/main'
+        run: node scripts/fetch-germany.mjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: CHROME=$(node -e "console.log(require('playwright').chromium.executablePath())") node tests/e2e.mjs
