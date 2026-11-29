@@ -27,8 +27,17 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        globIgnores: ["data/**"],
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         navigateFallback: "index.html",
         runtimeCaching: [
+          {
+            urlPattern: /\/data\/germany\.json$/,
+            handler: "NetworkFirst",
+            options: { cacheName: "deutschland", networkTimeoutSeconds: 8, expiration: { maxEntries: 2, maxAgeSeconds: 2 * 86400 } },
+          },
           {
             urlPattern: /^https:\/\/api\.open-meteo\.com\//,
             handler: "NetworkFirst",
