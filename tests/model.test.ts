@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { auc, DEFAULT_PARAMS, kernel, seasonFactor, trapezoid, correction, type Weather } from "../src/model/core";
-import { bestWindow, computeForecast, HORIZON, level, rainSpell, reasons, seasonState } from "../src/model/forecast";
+import { auc, DEFAULT_PARAMS, kernel, seasonFactor, speciesFactors, trapezoid, correction, type Weather } from "../src/model/core";
+import { standortFactor } from "../src/model/standort";
+import { bestWindow, computeForecast, HORIZON, level, mapIndex, rainSpell, reasons, seasonState } from "../src/model/forecast";
 import { SPECIES, SPECIES_BY_ID } from "../src/data/species";
 
 const raw = JSON.parse(readFileSync(new URL("./fixtures/forecast-heidelberg-2026-11-29.json", import.meta.url), "utf8"));
@@ -12,6 +13,8 @@ const w: Weather = {
   tmin: raw.daily.temperature_2m_min,
   tmax: raw.daily.temperature_2m_max,
   et0: raw.daily.et0_fao_evapotranspiration,
+  rh: raw.daily.relative_humidity_2m_mean.map((v: number | null) => v ?? NaN),
+  soil: raw.daily.soil_moisture_0_to_7cm_mean.map((v: number | null) => v ?? NaN),
 };
 
 describe("Modellbausteine", () => {
@@ -40,15 +43,66 @@ describe("Modellbausteine", () => {
 
   it("Frost bremst, außer bei Winterarten", () => {
     const cold: Weather = { time: ["a", "b", "c"], rain: [0, 0, 0], tmean: [0, 0, 0], tmin: [-5, 3, 3], tmax: [2, 6, 6], et0: [0, 0, 0] };
-    expect(correction(cold, 2, false)).toBeLessThan(0.1); // Frost vor 2 Tagen reicht
+    expect(correction(cold, 2, "herbst")).toBe(0.2); // Frost vor 2 Tagen reicht
+    expect(correction(cold, 2, "spaet")).toBe(0.5);
+    expect(correction(cold, 2, "fruehjahr")).toBe(0.3);
     const light: Weather = { ...cold, tmin: [-0.5, 3, 3] };
-    expect(correction(light, 2, false)).toBeGreaterThan(0.5);
-    expect(correction(cold, 2, true)).toBe(1);
+    expect(correction(light, 2, "herbst")).toBeGreaterThan(0.5);
+    expect(correction({ ...cold, tmin: [-2.5, 3, 3] }, 2, "herbst")).toBe(0.4);
+    expect(correction(cold, 2, "keiner")).toBe(1);
   });
 
   it("AUC", () => {
     expect(auc([3, 4, 5], [0, 1, 2])).toBe(1);
     expect(auc([0, 1], [0, 1])).toBe(0.5);
+  });
+});
+
+describe("Modell v2", () => {
+  const n = 60;
+  const flat = (v: number) => Array.from({ length: n }, () => v);
+  const base: Weather = { time: Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10)), rain: flat(0), tmean: flat(12), tmin: flat(8), tmax: flat(16), et0: flat(1) };
+  const k = kernel(DEFAULT_PARAMS);
+
+  it("Holzpilze folgen der Luftfeuchte, Bodenpilze dem Regen", () => {
+    const auster = SPECIES_BY_ID.austernseitling, stein = SPECIES_BY_ID.steinpilz;
+    const feucht = speciesFactors(auster, { ...base, rh: flat(92) }, n - 1, k, DEFAULT_PARAMS);
+    const trocken = speciesFactors(auster, { ...base, rh: flat(65) }, n - 1, k, DEFAULT_PARAMS);
+    expect(feucht.M).toBe(1);
+    expect(trocken.M).toBe(0);
+    expect(feucht.index).toBeGreaterThan(trocken.index);
+    const nass = speciesFactors(stein, { ...base, rain: flat(4), rh: flat(65) }, n - 1, k, DEFAULT_PARAMS);
+    const duerr = speciesFactors(stein, { ...base, rh: flat(92) }, n - 1, k, DEFAULT_PARAMS);
+    expect(nass.M).toBeGreaterThan(0.9);
+    expect(duerr.M).toBe(0);
+  });
+
+  it("ohne Luftfeuchte-Daten rechnet das Modell mit Regen weiter", () => {
+    const f = speciesFactors(SPECIES_BY_ID.austernseitling, { ...base, rain: flat(4) }, n - 1, k, DEFAULT_PARAMS);
+    expect(f.M).toBeGreaterThan(0.9);
+  });
+
+  it("Bodenfeuchte fließt mit ihrem Gewicht ein", () => {
+    const p = { ...DEFAULT_PARAMS, soilW: 0.5, soil0: 0.2, soilRange: 0.2 };
+    const stein = SPECIES_BY_ID.steinpilz;
+    const a = speciesFactors(stein, { ...base, soil: flat(0.4) }, n - 1, k, p);
+    const b = speciesFactors(stein, { ...base, soil: flat(0.2) }, n - 1, k, p);
+    expect(a.M).toBeCloseTo(0.5);
+    expect(b.M).toBeCloseTo(0);
+  });
+
+  it("Temperatur zählt über 14 Tage", () => {
+    const warmEnd = { ...base, tmean: base.tmean.map((v, i) => (i >= n - 3 ? 30 : v)) };
+    expect(speciesFactors(SPECIES_BY_ID.steinpilz, warmEnd, n - 1, k, DEFAULT_PARAMS).T).toBeGreaterThan(0.5);
+  });
+
+  it("Standort: ohne passenden Wald sinkt der Karten-Index", () => {
+    const w2 = { ...base, rain: flat(4) };
+    const nadel = mapIndex(w2, n - 1, "marone", { nadel: 0.5, laub: 0 });
+    const acker = mapIndex(w2, n - 1, "marone", { nadel: 0, laub: 0.4 });
+    expect(acker).toBeCloseTo(nadel * 0.2, 5);
+    expect(standortFactor("offen", { nadel: 0.1, laub: 0.1 })).toBe(1);
+    expect(standortFactor("beide", { nadel: 0.1, laub: 0.05 })).toBeCloseTo(0.6);
   });
 });
 
@@ -77,9 +131,12 @@ describe("Prognose mit echten Daten (Heidelberg, 29.11.2026)", () => {
     expect(s.mm).toBeGreaterThan(30);
   });
 
-  it("nach Frost unter −2 °C sind normale Speisepilze fast bei null", () => {
+  it("nach Frost unter −2 °C brechen Herbstpilze ein, Winterpilze nicht", () => {
     const d = fc.days.find((x) => x.frost <= -2)!;
-    for (const r of d.ranked.filter((r) => !r.species.frostTolerant)) expect(r.f.index).toBeLessThan(8);
+    for (const r of d.ranked) {
+      if (r.species.frost === "herbst") expect(r.f.K).toBeLessThanOrEqual(0.4);
+      if (r.species.frost === "keiner") expect(r.f.K).toBe(1);
+    }
   });
 
   it("erklärt Frost, wenn es friert", () => {

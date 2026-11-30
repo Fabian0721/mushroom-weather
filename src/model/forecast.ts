@@ -1,4 +1,5 @@
-import { DEFAULT_PARAMS, kernel, speciesFactors, minTmin, seasonFactor, type Factors, type ModelParams, type Weather } from "./core";
+import { DEFAULT_PARAMS, kernel, meanOver, speciesFactors, minTmin, seasonFactor, type Factors, type ModelParams, type Weather } from "./core";
+import { standortFactor, type Wald } from "./standort";
 import { ACTIVITY_MONTHS, SPECIES, type Species } from "../data/species";
 
 export const HORIZON = 14; // Tage ab heute
@@ -127,7 +128,7 @@ export function windowText(win: { from: DayForecast; to: DayForecast }): string 
 }
 
 export interface Reason {
-  key: "feuchte" | "temperatur" | "frost" | "saison";
+  key: "feuchte" | "luft" | "temperatur" | "frost" | "saison";
   title: string;
   value: number; // 0 bis 1, für den Balken
   text: string;
@@ -172,25 +173,44 @@ export function reasons(day: DayForecast, w: Weather): Reason[] {
       ? `Am ${dateLong(spell.from)} fielen ${fmt(spell.mm)} mm Regen.`
       : `Vom ${dateLong(spell.from)} bis ${dateLong(spell.to)} fielen ${fmt(spell.mm)} mm Regen.`
     : `In den letzten drei Wochen fielen nur ${fmt(r21)} mm Regen.`;
+  // Feuchte für Bodenpilze: beste Bodenart des Tages, sonst die Werte der Spitzenart
+  const ground = day.ranked.find((r) => r.species.growsOn === "boden")?.f ?? f;
+  const soil = meanOver(w.soil, day.i, 7);
   out.push({
     key: "feuchte",
     title: "Bodenfeuchte",
-    value: f.F,
-    tone: f.F >= 0.6 ? "gut" : f.F >= 0.35 ? "mittel" : "bremst",
+    value: ground.M,
+    tone: ground.M >= 0.75 ? "gut" : ground.M >= 0.55 ? "mittel" : "bremst",
     text:
-      (f.F >= 0.6 ? "Der Waldboden ist gut durchfeuchtet. " : f.F >= 0.35 ? "Der Boden ist mäßig feucht. " : "Es ist zu trocken für viele Pilze. ") +
+      (ground.M >= 0.75 ? "Der Waldboden ist gut durchfeuchtet. " : ground.M >= 0.55 ? "Der Boden ist mäßig feucht. " : "Es ist zu trocken für viele Pilze. ") +
       spellTxt +
-      " Pilze reagieren darauf mit etwa ein bis zwei Wochen Verzögerung.",
+      " Pilze reagieren darauf mit etwa ein bis zwei Wochen Verzögerung." +
+      (Number.isNaN(soil) ? "" : ` Wassergehalt im Oberboden laut Wettermodell: ${fmt(soil * 100)} %.`),
   });
-  const t7 = f.t7;
+  const wood = day.ranked.slice(0, 5).find((r) => r.species.growsOn === "holz");
+  if (wood && !Number.isNaN(wood.f.H)) {
+    const rh = meanOver(w.rh, day.i, DEFAULT_PARAMS.hDays);
+    const H = wood.f.H;
+    out.push({
+      key: "luft",
+      title: "Luftfeuchte",
+      value: H,
+      tone: H >= 0.6 ? "gut" : H >= 0.3 ? "mittel" : "bremst",
+      text:
+        `Im Mittel der letzten 14 Tage ${fmt(rh)} % Luftfeuchte. ` +
+        (H >= 0.6 ? "Totholz bleibt feucht, das mögen Holzpilze wie " : H >= 0.3 ? "Das reicht mäßig für Holzpilze wie " : "Das ist zu trocken für Holzpilze wie ") +
+        `${wood.species.name}. Bei Pilzen an Holz zählt die Luftfeuchte mehr als der Regen.`,
+    });
+  }
+  const tMean = f.tMean;
   const tm = top.species.temp;
   out.push({
     key: "temperatur",
     title: "Temperatur",
     value: f.T,
     tone: f.T >= 0.7 ? "gut" : f.T >= 0.3 ? "mittel" : "bremst",
-    text: `Im Mittel der letzten sieben Tage ${fmt1(t7)} °C. ` +
-      (t7 < tm[1] ? "Für die meisten Arten etwas zu kühl." : t7 > tm[2] ? "Für die meisten Arten eher zu warm." : "Ein gutes Wachstumsklima für die Arten der Saison."),
+    text: `Im Mittel der letzten 14 Tage ${fmt1(tMean)} °C. ` +
+      (tMean < tm[1] ? `Für ${top.species.name} und ähnliche Arten etwas zu kühl.` : tMean > tm[2] ? `Für ${top.species.name} und ähnliche Arten eher zu warm.` : "Ein gutes Wachstumsklima für die Arten der Saison."),
   });
   if (day.frost < 0) {
     out.push({
@@ -199,8 +219,8 @@ export function reasons(day: DayForecast, w: Weather): Reason[] {
       value: Math.max(0.1, Math.min(1, -day.frost / 6)),
       tone: "bremst",
       text: day.frost <= -2
-        ? `In den letzten 14 Tagen Frost bis ${fmt1(day.frost)} °C. Für die meisten Speisepilze ist damit erst einmal Schluss. Jetzt lohnen sich vor allem Winterpilze wie Austern-Seitling, Samtfußrübling und Judasohr.`
-        : `Leichter Nachtfrost bis ${fmt1(day.frost)} °C in den letzten 14 Tagen bremst die meisten Arten. Winterpilze vertragen Kälte.`,
+        ? `In den letzten 14 Tagen Frost bis ${fmt1(day.frost)} °C. Röhrlinge, Parasol und die meisten Herbstpilze brechen danach stark ein. Späte Arten wie Trompetenpfifferling und Violetter Rötelritterling halten etwas länger durch, Winterpilze wie Austern-Seitling, Samtfußrübling und Judasohr stört Frost nicht.`
+        : `Leichter Nachtfrost bis ${fmt1(day.frost)} °C in den letzten 14 Tagen bremst die Herbstpilze etwas. Späte Arten und Winterpilze vertragen das.`,
     });
   }
   const inSeason = day.ranked.filter((r) => r.f.S >= 0.5).map((r) => r.species.name);
@@ -237,12 +257,21 @@ export const SEASON_LABEL: Record<SeasonState, string> = {
 
 export type MapMode = "alle" | "winter" | string; // string = Art-ID
 
-/** Index für die Karte: Speisepilze (ohne Winterpilze), nur Winterpilze oder eine einzelne Art */
-export function mapIndex(w: Weather, i: number, mode: MapMode, p: ModelParams = DEFAULT_PARAMS): number {
+const modeSpecies = (mode: MapMode) =>
+  mode === "alle" ? SPECIES.filter((s) => !s.frostTolerant) : mode === "winter" ? SPECIES.filter((s) => s.frostTolerant) : SPECIES.filter((s) => s.id === mode);
+
+/**
+ * Index für die Karte: Speisepilze (ohne Winterpilze), nur Winterpilze oder eine einzelne Art.
+ * Mit Wald-Angabe wird jede Art mit ihrem Standort-Faktor gewichtet, bevor die besten drei zählen.
+ */
+export function mapIndex(w: Weather, i: number, mode: MapMode, wald?: Wald | null, p: ModelParams = DEFAULT_PARAMS): number {
   const k = kernel(p);
-  const list =
-    mode === "alle" ? SPECIES.filter((s) => !s.frostTolerant) : mode === "winter" ? SPECIES.filter((s) => s.frostTolerant) : SPECIES.filter((s) => s.id === mode);
-  const ranked = list.map((s) => ({ species: s, f: speciesFactors(s, w, i, k, p) })).sort((a, b) => b.f.index - a.f.index);
+  const ranked = modeSpecies(mode)
+    .map((s) => {
+      const f = speciesFactors(s, w, i, k, p);
+      return { species: s, f: wald ? { ...f, index: f.index * standortFactor(s.wald, wald) } : f };
+    })
+    .sort((a, b) => b.f.index - a.f.index);
   return overall(ranked, mode === "alle" ? w.time[i] : undefined);
 }
 

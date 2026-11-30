@@ -5,10 +5,11 @@ import { feature } from "topojson-client";
 
 export const STEP_LAT = 0.25; // ca. 28 km
 export const STEP_LON = 0.35; // ca. 25 km
-const PAST = 42; // 35 Tage Feuchte-Kern + 7 Tage Temperaturmittel
+const PAST = 42; // 35 Tage Feuchte-Kern plus Reserve
 const FUTURE = 16;
-const VARS = ["precipitation_sum", "temperature_2m_mean", "temperature_2m_min", "temperature_2m_max", "et0_fao_evapotranspiration"];
-const KEYS = ["rain", "tmean", "tmin", "tmax", "et0"];
+const VARS = ["precipitation_sum", "temperature_2m_mean", "temperature_2m_min", "temperature_2m_max", "et0_fao_evapotranspiration", "relative_humidity_2m_mean", "soil_moisture_0_to_7cm_mean"];
+const KEYS = ["rain", "tmean", "tmin", "tmax", "et0", "rh", "soil"];
+const SCALE = [10, 10, 10, 10, 10, 1, 1000]; // gespeichert als ganze Zahlen
 
 function inRing(lon, lat, ring) {
   let inside = false;
@@ -73,7 +74,7 @@ async function main() {
     const res = await fetchChunk(chunk);
     for (const r of res) {
       out.time ??= r.daily.time;
-      VARS.forEach((v, n) => out[KEYS[n]].push(r.daily[v].map((x) => (x == null ? null : Math.round(x * 10)))));
+      VARS.forEach((v, n) => out[KEYS[n]].push(r.daily[v].map((x) => (x == null ? null : Math.round(x * SCALE[n])))));
     }
     console.log(`  ${Math.min(i + CHUNK, pts.length)} / ${pts.length}`);
     if (i + CHUNK < pts.length) await sleep(22000);

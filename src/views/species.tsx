@@ -12,6 +12,14 @@ import { errorText } from "../app";
 
 type Filter = "chance" | "alle" | "einsteiger";
 
+const de1 = (n: number) => n.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+const FROST_TEXT = {
+  keiner: "Frost: Winterpilz, Frost stört nicht.",
+  fruehjahr: "Frost: Nachtfrost unter −2 °C halbiert die Chancen für rund zwei Wochen.",
+  spaet: "Frost: hält leichten Frost aus, unter −4 °C wird es deutlich weniger.",
+  herbst: "Frost: empfindlich. Nach Frost unter −2 °C bricht die Art für rund zwei Wochen stark ein.",
+} as const;
+
 export function DayPicker({ fc, sel, setSel }: { fc: Forecast; sel: number; setSel: (n: number) => void }) {
   return (
     <div class="dayscroll" role="group" aria-label="Tag wählen">
@@ -142,6 +150,14 @@ export function SpeciesDetail({ id, fc, sel, topbar, load, retry }: { id: string
             <h3>Wo suchen</h3>
             <p>{s.habitat}</p>
             <p class="small muted">{s.substrate}</p>
+          </section>
+          <section class="fact">
+            <h3>Was die Art braucht</h3>
+            <ul class="small" style={{ margin: 0, paddingLeft: "18px" }}>
+              <li>Temperatur: am liebsten {de1(s.temp[1])} bis {de1(s.temp[2])} °C im Mittel der letzten 14 Tage{cur && !Number.isNaN(cur.f.tMean) ? `, aktuell ${de1(cur.f.tMean)} °C` : ""}.</li>
+              <li>{s.growsOn === "holz" ? "Feuchte: wächst an Holz, deshalb zählt die Luftfeuchte der letzten 14 Tage mehr als der Regen." : "Feuchte: wächst am Boden und reagiert auf Regen mit ein bis zwei Wochen Verzögerung."}</li>
+              <li>{FROST_TEXT[s.frost]}</li>
+            </ul>
           </section>
           <section class="fact">
             <h3>In der Küche</h3>
